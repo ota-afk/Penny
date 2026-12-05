@@ -6,6 +6,7 @@ import {
 } from '../../lib/api'
 import { answer, call, hangUp, onIncoming, register } from '../../lib/penny-call.js'
 import { Avatar } from '../../ui/Avatar'
+import PennyBird from '../tablet/PennyBird'
 import Recorder from './Recorder'
 
 const mock = import.meta.env.VITE_USE_MOCK === 'true'
@@ -53,6 +54,7 @@ function Family({ token }: { token: string }) {
   const [typed, setTyped] = useState('')
   const [saved, setSaved] = useState('')
   const [callState, setCallState] = useState<CallState>(mock ? 'off' : 'idle')
+  const [elapsed, setElapsed] = useState(0)
   const [caller, setCaller] = useState('Grandpa')  // who is ringing this phone
 
   const load = useEffectEvent(() => {
@@ -90,7 +92,7 @@ function Family({ token }: { token: string }) {
       setCallState('ringing')
     })
     let live = false  // only ask for a recap after a call that connected
-    const accepted = () => { live = true; setCallState('live') }
+    const accepted = () => { live = true; setElapsed(0); setCallState('live') }
     const ended = () => { if (live) { setTalked(true); setSaved('') } live = false; setCallState('idle') }
     window.addEventListener('penny-call:accepted', accepted)
     window.addEventListener('penny-call:ended', ended)
@@ -102,6 +104,7 @@ function Family({ token }: { token: string }) {
   }, [token])
 
   async function callGrandpa() {
+    setCaller('Grandpa')
     setCallState('calling')
     try {
       await call('grandpa')
@@ -111,32 +114,51 @@ function Family({ token }: { token: string }) {
     }
   }
 
+  const member = people.find((person) => person.id === token)
+  const name = member?.name ?? token.charAt(0).toUpperCase() + token.slice(1)
+
+  useEffect(() => {
+    if (callState !== 'live') return
+    const started = Date.now()
+    const timer = window.setInterval(() => setElapsed(Math.floor((Date.now() - started) / 1000)), 1000)
+    return () => window.clearInterval(timer)
+  }, [callState])
+
+  if (['ringing', 'calling', 'live'].includes(callState)) {
+    const ringing = callState === 'ringing'
+    const live = callState === 'live'
+    return <main className="grid min-h-dvh place-items-center bg-penny-cream px-5 text-center text-penny-ink">
+      <div className="grid justify-items-center gap-5" role="region" aria-label="Phone call">
+        <PennyBird mood={live ? 'happy' : 'wave'} className="w-40" />
+        <h1 className="text-4xl font-bold">{ringing ? caller + ' is calling' : live ? 'On the phone with ' + caller : 'Calling Grandpa…'}</h1>
+        {live && <p className="text-xl tabular-nums" aria-label="Call duration">{Math.floor(elapsed / 60)}:{String(elapsed % 60).padStart(2, '0')}</p>}
+        {ringing && <button className={button} onClick={answer}>Answer</button>}
+        <button className={button} onClick={hangUp}>{ringing ? 'Not now' : 'End call'}</button>
+      </div>
+    </main>
+  }
+
   return (
-    <main className="mx-auto min-h-screen max-w-xl space-y-4 bg-penny-beige px-4 py-6 font-caretaker text-penny-ink sm:px-8">
-      <header className="flex items-center gap-4 rounded-3xl bg-penny-olive p-5 text-white">
-        <Avatar person={people.find((person) => person.id === token) ?? { id: token, name: token }} size={72} ring hideName />
-        <h1 className="text-3xl font-bold">Welcome, {people.find((person) => person.id === token)?.name ?? token}</h1>
+    <main className="mx-auto min-h-screen max-w-xl space-y-5 bg-penny-beige px-4 py-6 font-caretaker text-penny-ink sm:px-8">
+      <header className="flex items-center gap-4">
+        <Avatar person={member ?? { id: token, name }} size={68} ring hideName />
+        <h1 className="font-hand text-5xl font-bold leading-tight">Welcome, {name}</h1>
       </header>
-      {error && <p className="text-red-800">{error}</p>}
-      {nudge && <section className="mt-4 rounded-2xl bg-penny-butter p-4">
-        <p className="text-xl font-semibold">Grandpa would love to hear from you</p>
-        <p>Call between {nudge.window}, he’s free and alert then.</p>
-        <p>{nudge.brief}</p>
-      </section>}
-      <section className="space-y-3 rounded-3xl border border-[#d6c9ae] bg-penny-cream p-5">
-        {callState === 'off' ? <p>Live calling isn't set up yet.</p>
-          : callState === 'idle' ? <button className="min-h-14 rounded-2xl bg-penny-olive px-6 text-xl font-semibold text-white" onClick={() => void callGrandpa()}>Call Grandpa</button>
-          : callState === 'ringing' ? <>
-            <p className="text-xl">{caller} is calling you</p>
-            <div className="flex gap-3">
-              <button className="min-h-14 rounded-2xl bg-penny-blush px-6 text-xl font-semibold ring-2 ring-penny-outline" onClick={answer}>Answer</button>
-              <button className="min-h-14 rounded-2xl bg-white px-6 text-xl font-semibold ring-2 ring-penny-outline" onClick={hangUp}>Not now</button>
-            </div>
-          </>
-          : <>
-            <p className="text-xl">{callState === 'live' ? "You're talking with Grandpa" : 'Calling Grandpa…'}</p>
-            <button className="min-h-14 rounded-2xl bg-white px-6 text-xl font-semibold ring-2 ring-penny-outline" onClick={hangUp}>Hang up</button>
-          </>}
+      {error && <p role="alert" className="text-red-800">{error}</p>}
+      <section className="space-y-2 rounded-3xl border border-[#d6c9ae] bg-penny-cream p-5 shadow-sm" aria-label="Call suggestion">
+        <h2 className="text-2xl font-bold">{nudge || member?.status_label === 'Needs a call soon' ? 'Grandpa would love to hear from you' : member?.status_label === 'Could use a call' ? 'A good time to catch up' : 'Stay in touch with Grandpa'}</h2>
+        {nudge ? <><p className="font-semibold text-penny-olive">Call between {nudge.window}.</p><p>{nudge.brief}</p></> : <p>Penny will show a suggested call time here when one is available.</p>}
+      </section>
+      <section className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 rounded-3xl bg-penny-cream p-4 sm:p-6">
+        <div className="space-y-3"><h2 className="text-xl font-bold">Record a five-second hello</h2>
+          <p>Grandpa hears your voice before the call connects.</p>
+          <Recorder label="Record" seconds={5} onDone={async (audio) => { await uploadGreeting(audio) }} />
+        </div>
+        <button className="grid max-w-28 justify-items-center gap-1 rounded-3xl border border-[#d6c9ae] bg-penny-beige px-2 py-3 font-semibold disabled:opacity-60" disabled={callState === 'off'} onClick={() => void callGrandpa()}>
+          <PennyBird mood="wave" className="w-20" />
+          <span aria-hidden="true">☎</span> Call Grandpa
+        </button>
+        {callState === 'off' && <p className="col-span-2 text-sm">Live calling is unavailable.</p>}
       </section>
       {talked && <section className="space-y-3 rounded-3xl border border-[#d6c9ae] bg-penny-cream p-5">
         <h2 className="text-xl font-semibold">What did you talk about?</h2>
@@ -148,18 +170,17 @@ function Family({ token }: { token: string }) {
         <button className={button} disabled={!typed.trim()} onClick={() => void sendTyped()}>Send</button>
         {saved && <p role="status">{saved}</p>}
       </section>}
-      <section className="space-y-3 rounded-3xl border border-[#d6c9ae] bg-penny-cream p-5">
-        <h2 className="text-xl font-semibold">Your hello</h2>
-        <p>Grandpa hears this before your call.</p>
-        <Recorder label="Record a hello" seconds={5} onDone={async (audio) => { await uploadGreeting(audio) }} />
+      <section className="overflow-hidden rounded-3xl border border-[#d6c9ae] bg-penny-cream">
+        <h2 className="border-b border-[#d6c9ae] px-4 py-3 font-hand text-4xl font-bold">Call history</h2>
+        <ul className="divide-y divide-[#e4d9c3] px-4">
+          {people.map((p) => <li key={p.id} className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 py-3">
+            <Avatar person={p} size={44} hideName />
+            <div><strong>{p.name}</strong> · {p.relation}<p className="text-sm">Last called {p.last_call_days === 0 ? 'today' : p.last_call_days === 1 ? 'yesterday' : p.last_call_days + ' days ago'}</p>
+              <p className="text-sm text-penny-olive">{p.status_label}{p.called_this_week && ' · Called this week'}</p></div>
+            <span aria-hidden="true" className={'size-5 rounded-md border border-penny-ink/40 ' + (p.status_label === 'Knows you well' ? 'bg-penny-sage' : p.status_label === 'Could use a call' ? 'bg-penny-butter' : 'bg-penny-pink')} />
+          </li>)}
+        </ul>
       </section>
-      <h2 className="mt-4 text-xl font-semibold">Grandpa's circle</h2>
-      <ul className="divide-y divide-[#e4d9c3] rounded-3xl border border-[#d6c9ae] bg-penny-cream px-4">
-        {people.map((p) => <li className="flex items-center gap-3 py-3" key={p.id}>
-          <Avatar person={p} size={44} hideName />
-          <div><strong>{p.name}</strong> · {p.relation}<p>{p.status_label}</p>{p.called_this_week && <p className="text-sm text-penny-olive">Called this week</p>}</div>
-        </li>)}
-      </ul>
     </main>
   )
 }
