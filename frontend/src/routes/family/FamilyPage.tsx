@@ -5,6 +5,7 @@ import {
   checkPin, familyCircle, familyNudge, sendRecap, setToken, uploadGreeting, type CircleRow, type Nudge,
 } from '../../lib/api'
 import { answer, call, hangUp, onIncoming, register } from '../../lib/penny-call.js'
+import { Avatar } from '../../ui/Avatar'
 import Recorder from './Recorder'
 
 const mock = import.meta.env.VITE_USE_MOCK === 'true'
@@ -151,7 +152,10 @@ function Family({ token }: { token: string }) {
       </section>
       <h2 className="mt-4 text-xl font-semibold">Grandpa's circle</h2>
       <ul className="mt-2 space-y-1">
-        {people.map((p) => <li key={p.id}>{p.name}, {p.relation}: {p.status_label}</li>)}
+        {people.map((p) => <li className="flex items-center gap-3 py-1" key={p.id}>
+          <Avatar person={p} size={44} hideName />
+          <span>{p.name}, {p.relation}: {p.status_label}</span>
+        </li>)}
       </ul>
     </main>
   )

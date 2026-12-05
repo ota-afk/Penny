@@ -7,6 +7,7 @@ import { call, register } from '../../lib/penny-call.js'
 import IncomingCall from './IncomingCall'
 import PennyBird from './PennyBird'
 import { Avatar } from '../../ui/Avatar'
+import VoiceClue from './VoiceClue'
 
 const control = 'min-h-20 rounded-2xl border-2 border-penny-ink px-6 py-3 font-bold focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-penny-ink'
 const button = control + ' bg-penny-cream'
@@ -262,6 +263,7 @@ export default function TabletPage() {
           <div className="rounded-full border-8 border-penny-pink bg-penny-cream p-3"><Avatar person={{ ...card, id: card.person_id }} size={220} hideName={stage === 'ask'} /></div>
           <div className="space-y-5">
           <h1 className="text-5xl font-bold">{stage === 'ask' ? 'Who is this?' : `${card.name}, ${card.relation ?? 'your friend'}`}</h1>
+          {stage === 'ask' && <VoiceClue key={card.person_id} personId={card.person_id} />}
           {stage === 'ask' ? <div className="flex flex-wrap justify-center gap-4">
             <button className={button} onClick={() => setStage('free')}>I know</button>
             <button className={button} onClick={() => setStage('cued')}>Give me a hint</button>
