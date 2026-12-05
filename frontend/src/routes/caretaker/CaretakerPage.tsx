@@ -5,6 +5,9 @@ import {
 } from '../../lib/api'
 import { call, register } from '../../lib/penny-call.js'
 import PennyBird from '../tablet/PennyBird'
+import { Avatar } from '../../ui/Avatar'
+import { Badge, Button, Card, CardContent, CardDescription, CardHeader, CardTitle, Icon, Tabs } from '../../ui/Primitives'
+import { useToasts } from '../../ui/useToasts'
 
 type Today = {
   scores: ScoreRow[]
@@ -16,9 +19,7 @@ type Today = {
 }
 
 const mock = import.meta.env.VITE_USE_MOCK === 'true'
-const panel = 'rounded-3xl border border-penny-ink/20 bg-penny-cream p-6'
-const field = 'rounded-xl border border-penny-ink/60 bg-penny-cream px-3 py-2'
-const button = 'rounded-xl bg-penny-olive px-4 py-2 font-semibold text-white disabled:opacity-50'
+const field = 'mt-1 w-full rounded-lg border border-[#d6c9ae] bg-penny-cream px-3 py-2'
 
 export default function CaretakerPage() {
   const [today, setToday] = useState<Today>()
@@ -27,7 +28,8 @@ export default function CaretakerPage() {
   const [people, setPeople] = useState<Contact[]>([])
   const [signedIn, setSignedIn] = useState(mock)
   const [identity, setIdentity] = useState('lena')
-  const [status, setStatus] = useState('')
+  const { notify: setStatus, stack } = useToasts()
+  const [tab, setTab] = useState<'today' | 'memory' | 'calendar' | 'meds' | 'phone'>('today')
   const [busy, setBusy] = useState(false)
 
   const load = useCallback(async () => {
@@ -46,22 +48,26 @@ export default function CaretakerPage() {
       })
     }, 0)
     return () => window.clearTimeout(initial)
-  }, [load])
+  }, [load, setStatus])
 
   useEffect(() => {
     if (mock || !signedIn) return
-    function refresh() { void load().catch(() => setStatus('Couldn’t refresh the dashboard.')) }
-    const live = new EventSource('/api/events?token=lena')
+    const refresh = () => { void load().catch(() => setStatus('Couldn’t refresh the dashboard.', true)) }
+    const live = new EventSource('/api/events?token=' + encodeURIComponent(identity))
     const timer = window.setInterval(refresh, 30_000)
-    for (const event of ['score_updated', 'call_ended', 'recap_done', 'alert', 'nudge']) live.addEventListener(event, refresh)
+    for (const event of ['score_updated', 'call_ended', 'recap_done', 'nudge']) live.addEventListener(event, refresh)
+    live.addEventListener('alert', (event: MessageEvent<string>) => {
+      const alert = JSON.parse(event.data) as { message?: string }
+      if (alert.message) setStatus(alert.message, true)
+      refresh()
+    })
     return () => { live.close(); window.clearInterval(timer) }
-  }, [load, signedIn])
+  }, [identity, load, signedIn, setStatus])
 
   async function signIn(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const form = new FormData(event.currentTarget)
     setBusy(true)
-    setStatus('')
     try {
       const response = await fetch('/api/caretaker/session', {
         method: 'POST',
@@ -71,15 +77,14 @@ export default function CaretakerPage() {
       if (!response.ok) throw new Error()
       setIdentity(String(form.get('token')))
       await load()
-    } catch { setStatus('Couldn’t sign in. Check the account and PIN.') }
+    } catch { setStatus('Couldn’t sign in. Check the account and PIN.', true) }
     finally { setBusy(false) }
   }
 
   async function act(action: () => Promise<void>) {
     setBusy(true)
-    setStatus('')
     try { await action() }
-    catch { setStatus('That didn’t go through. Try again.') }
+    catch { setStatus('That didn’t go through. Try again.', true) }
     finally { setBusy(false) }
   }
 
@@ -99,92 +104,127 @@ export default function CaretakerPage() {
     })
   }
 
+  const checkIn = () => void act(async () => {
+    if (mock || !await register(identity)) {
+      setStatus('Live calling is unavailable.', true)
+      return
+    }
+    await call('grandpa')
+    setStatus('Calling Grandpa…')
+  })
+  const nudge = () => void act(async () => {
+    const result = await runNudges()
+    const person = people.find((entry) => entry.id === result.nudged)
+    setStatus(result.nudged ? 'Nudge prepared for ' + (person?.name ?? result.nudged) + '.' : 'No nudge is due.')
+  })
+  const remove = (id: number) => void act(async () => {
+    await removeScheduleItem(id)
+    if (mock) setItems((current) => current.filter((row) => row.id !== id))
+    else await load()
+  })
+  const sections = [
+    { id: 'today', label: <><Icon name="activity" />Today</> },
+    { id: 'memory', label: <><Icon name="brain" />Memory</> },
+    { id: 'calendar', label: <><Icon name="calendar" />Calendar</> },
+    { id: 'meds', label: <><Icon name="pill" />Meds</> },
+    { id: 'phone', label: <><Icon name="phone" />Phone</> },
+  ] as const
+  const doses = today?.doses ?? []
+  const alerts = today?.alerts ?? []
+  const calls = today?.calls ?? []
+  const results = today?.facecards ?? []
+  const scheduleRows = items.map((item) => <li key={item.id} className="flex items-center gap-3 py-1.5">
+    <time className="w-12 shrink-0 tabular-nums text-stone-500">{item.time}</time><span className="flex-1">{item.label}</span>
+    {doses.some((dose) => dose.schedule_item_id === item.id && dose.status === 'taken') && <Badge tone="good">Done</Badge>}
+    {tab === 'calendar' && <button className="text-penny-rose" aria-label={'Remove ' + item.label} disabled={busy} onClick={() => remove(item.id)}>Remove</button>}
+  </li>)
   return (
-    <main className="min-h-dvh p-5 font-caretaker sm:p-10">
-      <div className="mx-auto max-w-6xl space-y-6">
-        <header><img className="mb-3 h-12 w-auto object-contain" src="/brand/logo-bold.png" alt="Penny" /><h1 className="text-4xl font-bold">Caretaker dashboard</h1></header>
-        {status && <p role="status" className="rounded-xl bg-penny-blush px-4 py-2">{status}</p>}
-        {!signedIn ? <form className={panel + ' grid max-w-sm gap-4'} onSubmit={signIn}>
+    <main className="min-h-dvh bg-penny-beige font-caretaker">
+      {stack}
+      <header className="border-b border-[#d6c9ae] bg-penny-cream">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-6 py-4">
+          <div className="flex items-center gap-3"><img src="/brand/logo-bold.png" alt="Penny" className="h-14 w-auto" />
+            <span className="text-stone-500">Caretaker{signedIn ? ' · ' + (identity === 'rosa' ? 'Rosa' : 'Lena') : ''}</span></div>
+          {signedIn && <Button variant="outline" disabled={busy} onClick={checkIn}><Icon name="phone" /> Check in on Grandpa</Button>}
+        </div>
+      </header>
+      {!signedIn ? <div className="mx-auto max-w-6xl px-6 py-6"><Card className="max-w-sm">
+        <CardHeader><CardTitle>Caretaker sign-in</CardTitle></CardHeader>
+        <CardContent><form className="grid gap-4" onSubmit={signIn}>
           <label className="grid gap-1">Account<select className={field} name="token"><option value="lena">Lena</option><option value="rosa">Rosa</option></select></label>
           <label className="grid gap-1">PIN<input className={field} name="pin" type="password" inputMode="numeric" pattern="[0-9]{4}" required /></label>
-          <button className={button} disabled={busy}>Sign in</button>
-        </form> : <>
-          <section className={panel}>
-            <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-              <h2 className="text-2xl font-bold">Memory scores</h2>
-              <button className={button} disabled={busy} onClick={() => void act(async () => {
-                const result = await runNudges()
-                setStatus(result.nudged ? `Nudge prepared for ${people.find((person) => person.id === result.nudged)?.name ?? result.nudged}.` : 'No nudge is due.')
-              })}>Run nudges</button>
-            </div>
-            <div className="overflow-auto"><table className="w-full text-left">
-              <thead className="bg-penny-beige"><tr>{['Person', 'Half-life', 'Strength', 'Priority', 'Family sees'].map((title) => <th className="p-2" key={title} scope="col">{title}</th>)}</tr></thead>
-              <tbody>{today?.scores.map((row) => <tr className="border-b border-penny-ink/10" key={row.id}>
-                <th scope="row" className="p-2">{row.name}</th>
-                <td className="p-2 tabular-nums">{row.half_life.toFixed(2)}</td>
-                <td className="p-2 tabular-nums">{row.strength.toFixed(2)}</td>
-                <td className="p-2 tabular-nums">{row.priority.toFixed(2)}</td>
-                <td className="p-2"><span className={'inline-block rounded-lg px-2 py-1 ' + (row.label === 'Knows you well' ? 'bg-penny-sage' : row.label === 'Could use a call' ? 'bg-penny-butter' : 'bg-penny-beige')}>{row.label}</span></td>
-              </tr>)}</tbody>
-            </table></div>
-            <p className="mt-4 text-sm">Strength = 2 raised to −days since exposure ÷ half-life. Priority = 0.6 × (1 − strength) + 0.4 × min(days since call ÷ 14, 1).</p>
-          </section>
-          <div className="grid gap-6 lg:grid-cols-2">
-            <section className={panel + ' space-y-3'}>
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h2 className="text-2xl font-bold">Today</h2>
-                <button className={button} disabled={busy} onClick={() => void act(async () => {
-                  if (mock || !await register(identity)) {
-                    setStatus('Live calling is unavailable.')
-                    return
-                  }
-                  await call('grandpa')
-                  setStatus('Calling Grandpa…')
-                })}>Check in on Grandpa</button>
-              </div>
-              {today?.calls?.length ? <p>{today.calls.map((call) => call.name).join(', ')}</p> : <div className="flex items-center gap-2">
-                <PennyBird mood="sleepy" className="w-20 shrink-0" />
-                <p>No calls yet</p>
-              </div>}
-              <p>{today?.facecards?.length ?? 0} face card results today</p>
-              {today?.mood && <p>Mood · {today.mood}</p>}
-              {today?.doses?.map((dose) => <p key={dose.schedule_item_id}>{dose.label} · {dose.status === 'taken' ? 'Marked done' : dose.status}</p>)}
-              <h3 className="text-lg font-semibold">Alerts</h3>
-              {today?.alerts?.length ? today.alerts.map((alert, index) => <p className="rounded-xl bg-penny-blush p-3" key={index}>{alert.message}</p>) : <div className="flex items-center gap-2">
-                <PennyBird mood="sleepy" className="w-20 shrink-0" />
-                <p>None yet</p>
-              </div>}
-            </section>
-            <section className={panel + ' space-y-3'}>
-              <h2 className="text-2xl font-bold">Medication reminders</h2>
-              <ul className="space-y-2">{medications.filter((item) => item.active).map((item) => <li key={item.id}><strong>{item.short_name}</strong> · {item.dose_text} · {item.times.join(', ')}</li>)}</ul>
-            </section>
+          <Button type="submit" disabled={busy}>Sign in</Button>
+        </form></CardContent>
+      </Card></div> : <Tabs items={sections} value={tab} onChange={setTab}>
+        {tab === 'today' && <div className="space-y-5">
+          <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
+            <Stat label="Meds marked done" value={doses.filter((dose) => dose.status === 'taken').length} />
+            <Stat label="Calls today" value={calls.length} />
+            <Stat label="Face cards" value={results.length} />
+            <Stat label="Mood" value={today?.mood ?? '—'} />
           </div>
-          <section className={panel + ' space-y-4'}>
-            <h2 className="text-2xl font-bold">Daily schedule</h2>
-            <ul className="divide-y divide-penny-ink/15">{items.map((item) => <li className="flex items-center justify-between gap-3 py-2" key={item.id}>
-              <span><time>{item.time}</time> · {item.label}</span>
-              <button className="font-semibold text-penny-rose" aria-label={`Remove ${item.label}`} disabled={busy} onClick={() => void act(async () => {
-                await removeScheduleItem(item.id)
-                if (mock) setItems((current) => current.filter((row) => row.id !== item.id))
-                else await load()
-              })}>Remove</button>
-            </li>)}</ul>
-            <form className="flex flex-wrap items-end gap-3" onSubmit={add}>
-              <label className="grid gap-1">Time<input className={field} name="time" type="time" required /></label>
-              <label className="grid gap-1">Label<input className={field} name="label" required maxLength={120} /></label>
-              <label className="grid gap-1">Type<select className={field} name="type">
-                {['meal', 'walk', 'appointment', 'rest', 'quiet', 'facecards'].map((type) => <option key={type}>{type}</option>)}
-              </select></label>
-              <button className={button} disabled={busy}>Add item</button>
-            </form>
-          </section>
-          <section className={panel}>
-            <h2 className="mb-3 text-2xl font-bold">Approved contacts</h2>
-            <ul className="grid gap-2 sm:grid-cols-2">{people.map((person) => <li key={person.id}>{person.name} · {person.relation ?? person.role}</li>)}</ul>
-          </section>
-        </>}
-      </div>
+          <div className="grid gap-5 md:grid-cols-2">
+            <Card><CardHeader><CardTitle className="flex items-center gap-2"><Icon name="bell" />Alerts</CardTitle></CardHeader>
+              <CardContent>{alerts.length ? <ul className="space-y-2">{alerts.map((alert, index) => <li className="rounded-lg border border-penny-pink bg-penny-blush px-3 py-2 text-sm" key={index}>{alert.message}</li>)}</ul> : <Empty>None yet.</Empty>}</CardContent>
+            </Card>
+            <Card><CardHeader><CardTitle className="flex items-center gap-2"><Icon name="activity" />Grandpa’s day</CardTitle></CardHeader>
+              <CardContent><ul className="divide-y divide-[#e4d9c3] text-sm">{scheduleRows}</ul>
+                <CardDescription className="mt-2">Reminders play on the tablet automatically.</CardDescription>
+                {doses.map((dose) => <p className="mt-1 text-sm" key={dose.schedule_item_id}>{dose.label} · {dose.status === 'taken' ? 'Marked done' : dose.status}</p>)}
+              </CardContent>
+            </Card>
+            <Card><CardHeader><CardTitle className="flex items-center gap-2"><Icon name="phone" />Calls today</CardTitle></CardHeader>
+              <CardContent>{calls.length ? <ul className="space-y-1 text-sm">{calls.map((entry, index) => <li key={index}>{new Date(entry.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })} · {entry.name}</li>)}</ul> : <Empty>No calls yet.</Empty>}</CardContent>
+            </Card>
+            <Card><CardHeader><CardTitle className="flex items-center gap-2"><Icon name="brain" />Face cards today</CardTitle></CardHeader>
+              <CardContent>{results.length ? <ul className="space-y-1 text-sm">{results.map((result, index) => <li key={index}>{people.find((person) => person.id === result.person_id)?.name ?? result.person_id} · {result.result === 'free' ? 'Named' : result.result === 'cued' ? 'Named after a hint' : 'Missed'}</li>)}</ul> : <Empty>None yet.</Empty>}</CardContent>
+            </Card>
+          </div>
+        </div>}
+        {tab === 'memory' && <Card>
+          <CardHeader><CardTitle className="flex items-center gap-2"><Icon name="brain" />Memory scores</CardTitle><Button disabled={busy} onClick={nudge}><Icon name="send" /> Run nudges</Button></CardHeader>
+          <CardContent><div className="overflow-x-auto"><table className="w-full text-left text-sm">
+            <thead className="text-stone-500"><tr>{['Person', 'Half-life', 'Strength', 'Priority', 'Last call', 'Family sees'].map((title) => <th className="whitespace-nowrap px-2 py-2" key={title} scope="col">{title}</th>)}</tr></thead>
+            <tbody className="divide-y divide-[#e4d9c3]">{today?.scores.map((row, index) => <tr className={index === 0 ? 'bg-penny-blush/60' : ''} key={row.id}>
+              <th scope="row" className="p-2 font-medium"><span className="flex items-center gap-2"><Avatar person={row} size={28} />{row.name}{index === 0 && row.priority > 0.5 && <Badge tone="low">Next to call</Badge>}</span></th>
+              <td className="p-2 tabular-nums">{row.half_life.toFixed(2)}</td><td className="p-2 tabular-nums">{row.strength.toFixed(2)}</td><td className="p-2 tabular-nums">{row.priority.toFixed(2)}</td>
+              <td className="p-2 tabular-nums">{row.days_since_call < 1 ? 'Today' : Math.round(row.days_since_call) + ' d ago'}</td>
+              <td className="p-2"><Badge tone={row.label === 'Knows you well' ? 'good' : row.label === 'Could use a call' ? 'okay' : 'low'}>{row.label}</Badge></td>
+            </tr>)}</tbody>
+          </table></div>
+          <CardDescription className="mt-4">Strength = 2 raised to −days since exposure ÷ half-life. Priority = 0.6 × (1 − strength) + 0.4 × min(days since call ÷ 14, 1).</CardDescription></CardContent>
+        </Card>}
+        {tab === 'calendar' && <div className="grid gap-5 lg:grid-cols-[1fr_320px]">
+          <Card><CardHeader><CardTitle className="flex items-center gap-2"><Icon name="calendar" />Daily schedule</CardTitle></CardHeader>
+            <CardContent><ul className="divide-y divide-[#e4d9c3] text-sm">{scheduleRows}</ul></CardContent></Card>
+          <Card><CardHeader><CardTitle>Add to the schedule</CardTitle></CardHeader>
+            <CardContent><form className="grid gap-3 text-sm" onSubmit={add}>
+              <div className="grid grid-cols-2 gap-3">
+                <label>Time<input className={field} name="time" type="time" required /></label>
+                <label>Type<select className={field} name="type">{['meal', 'walk', 'appointment', 'rest', 'quiet', 'facecards'].map((type) => <option key={type}>{type}</option>)}</select></label>
+              </div>
+              <label>Label<input className={field} name="label" placeholder="Doctor visit" required maxLength={120} /></label>
+              <Button type="submit" disabled={busy}>Add item</Button>
+            </form></CardContent>
+          </Card>
+        </div>}
+        {tab === 'meds' && <Card><CardHeader><CardTitle className="flex items-center gap-2"><Icon name="pill" />Current meds</CardTitle></CardHeader>
+          <CardContent><ul className="divide-y divide-[#e4d9c3]">{medications.filter((item) => item.active).map((item) => <li className="py-3" key={item.id}>
+            <p className="font-medium">{item.short_name}</p><p className="text-sm text-stone-500">{item.dose_text} · {item.times.join(', ')}</p></li>)}</ul></CardContent>
+        </Card>}
+        {tab === 'phone' && <Card><CardHeader><CardTitle className="flex items-center gap-2"><Icon name="list" />Approved contacts</CardTitle></CardHeader>
+          <CardContent><ul className="divide-y divide-[#e4d9c3] text-sm">{people.map((person) => <li className="flex items-center gap-3 py-2" key={person.id}>
+            <Avatar person={person} size={32} /><span className="font-medium">{person.name}</span><span className="text-stone-500">{person.relation ?? person.role}</span></li>)}</ul></CardContent>
+        </Card>}
+      </Tabs>}
     </main>
   )
+}
+
+function Stat({ label, value }: { label: string; value: string | number }) {
+  return <Card><CardContent className="pt-5"><p className="text-sm text-stone-600">{label}</p><p className="mt-1 text-3xl font-semibold tabular-nums">{value}</p></CardContent></Card>
+}
+
+function Empty({ children }: { children: string }) {
+  return <div className="flex items-center gap-3 text-sm text-stone-500"><PennyBird mood="sleepy" className="w-14 shrink-0" />{children}</div>
 }
