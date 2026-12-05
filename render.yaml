@@ -6,7 +6,8 @@ services:
     runtime: python
     plan: free
     buildCommand: cd frontend && npm ci && npm run build && cd ../backend && pip install -r requirements.txt
-    startCommand: cd backend && uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    # '*': trust Render's proxy (its IP isn't fixed) to say the visit was https, so the caretaker cookie gets Secure.
+    startCommand: cd backend && uvicorn app.main:app --host 0.0.0.0 --port $PORT --forwarded-allow-ips='*'
     healthCheckPath: /api/health
     envVars:
       - key: TZ

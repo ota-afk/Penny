@@ -61,6 +61,8 @@ def reset(now: datetime | None = None) -> dict:
     today = now.replace(hour=0, minute=0, second=0, microsecond=0)
     STATE.clear()
     STATE.update(seed, people=people, now=now, calls=calls, facecards=cards,
+                 # ISO strings, the same as the rows /api/screener/flag adds.
+                 screened_calls=[{**c, "at": when(c["at"], now).isoformat()} for c in seed["screened_calls"]],
                  schedule=[{"id": i, **item} for i, item in enumerate(seed["schedule"])],
                  next_schedule_id=len(seed["schedule"]), dose_reports={}, alerts=[], recall_results=[],
                  # The notepad shows today's calls; visits aren't calls (gap 4 adds them in Tier 2).

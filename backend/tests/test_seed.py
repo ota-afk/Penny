@@ -1,5 +1,5 @@
 """seed.json reproduces the demo state table exactly (the rule in backend/app/data/AGENTS.md)."""
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from app.data import store
 
@@ -18,6 +18,13 @@ def test_seed_matches_demo_state_table():
         assert got[pid]["label"] == want["label"], pid
     # Theo is the only person above 0.5, so he is the one Penny nudges.
     assert [r["id"] for r in store.scores(now) if r["priority"] > 0.5] == ["theo"]
+
+
+def test_seeded_screened_calls_get_real_timestamps():
+    now = datetime(2026, 12, 5, 15, 0, tzinfo=store.tz())
+    store.reset(now)
+    # seed.json says {"days_ago": 6}; the API must send a timestamp, like the live screener rows.
+    assert store.STATE["screened_calls"][0]["at"] == (now - timedelta(days=6)).isoformat()
 
 
 def test_seed_sql_has_every_history_row_and_replayed_half_life():
