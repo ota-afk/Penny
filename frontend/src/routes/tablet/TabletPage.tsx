@@ -6,6 +6,7 @@ import {
 import { call, register } from '../../lib/penny-call.js'
 import IncomingCall from './IncomingCall'
 import PennyBird from './PennyBird'
+import { Avatar } from '../../ui/Avatar'
 
 const control = 'min-h-20 rounded-2xl border-2 border-penny-ink px-6 py-3 font-bold focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-penny-ink'
 const button = control + ' bg-penny-cream'
@@ -35,10 +36,9 @@ function speaking(active: boolean) {
   window.dispatchEvent(new CustomEvent('penny-speaking', { detail: active }))
 }
 
-function Portrait({ name, url, hideName = false }: { name: string; url: string | null; hideName?: boolean }) {
-  return url
-    ? <img className="mx-auto size-32 rounded-2xl object-cover" src={url} alt={hideName ? '' : name} />
-    : <span aria-hidden="true" className="mx-auto grid size-24 place-items-center rounded-full bg-penny-cream text-4xl">{hideName ? '?' : name[0]}</span>
+function displayTime(time: string) {
+  const [hour, minute] = time.split(':').map(Number)
+  return `${hour % 12 || 12}:${String(minute).padStart(2, '0')} ${hour < 12 ? 'am' : 'pm'}`
 }
 
 export default function TabletPage() {
@@ -223,31 +223,33 @@ export default function TabletPage() {
   }
 
   return (
-    <main className="flex min-h-dvh flex-col px-5 pb-28 pt-5 font-tablet text-[28px]">
+    <main className="penny-tablet flex h-dvh select-none flex-col overflow-hidden bg-penny-beige font-tablet text-[28px] text-penny-ink">
       {started && <IncomingCall />}
-      <header className="flex flex-wrap items-center justify-between gap-4">
-        <p>{now.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })} · {now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</p>
-        <button className={help} disabled={busy} onClick={() => void act(async () => {
+      <header className="flex items-center justify-between gap-4 px-4 pb-2 pt-4 sm:px-10 sm:pt-6">
+        <div><div className="text-2xl font-bold sm:text-4xl">{now.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}</div>
+          <div className="text-xl text-stone-700 sm:text-3xl">{now.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}</div></div>
+        <button className="rounded-2xl border-4 border-penny-ink/70 bg-penny-pink px-4 py-3 text-xl font-bold shadow-md active:scale-95 sm:px-8 sm:py-5 sm:text-3xl" disabled={busy} onClick={() => void act(async () => {
+          setToken('tablet')
           await alertHelp()
           setFeedback(import.meta.env.VITE_USE_MOCK === 'true' ? 'Demo help request.' : 'Help requested.')
         })}>I need help</button>
       </header>
 
-      <section className="mx-auto my-auto w-full max-w-5xl space-y-5 py-8 text-center">
+      <section className="relative min-h-0 flex-1 overflow-hidden px-4 py-4 sm:px-10">
         {error && <p role="alert" className="rounded-2xl bg-penny-blush p-3 text-penny-rose">Today’s schedule couldn’t load.</p>}
         {feedback && <p role="status" className="rounded-2xl bg-penny-blush p-3">{feedback}</p>}
-        {!started ? <div className="mx-auto max-w-xl rounded-[2rem] border border-penny-mauve bg-penny-cream p-6 sm:p-8">
-          <img className="mx-auto h-14 w-auto object-contain" src="/brand/logo.png" alt="Penny" />
-          <PennyBird mood="wave" className="mx-auto w-40 sm:w-48" />
-          <h1 className="mb-5 text-5xl font-bold">Hello, Grandpa</h1>
-          <button className={primary} onClick={() => { setStarted(true); if ('speechSynthesis' in window) window.speechSynthesis.speak(new SpeechSynthesisUtterance('Hello, Grandpa.')) }}>Start Penny</button>
+        <div key={!started ? 'start' : activeReminder ? activeReminder.schedule_item_id : card ? card.person_id : person ? person.id : recalling ? 'recall' : tab} className="penny-enter h-full">
+        {!started ? <div className="flex h-full flex-col items-center justify-center gap-5 text-center sm:gap-8">
+          <div className="flex items-end gap-6"><PennyBird mood="wave" className="w-32 sm:w-[300px]" /><img className="mb-4 h-16 w-auto object-contain sm:h-36" src="/brand/logo.png" alt="Penny" /></div>
+          <button className="rounded-3xl bg-penny-olive px-8 py-5 text-3xl font-bold text-white shadow-lg active:scale-95 sm:px-16 sm:py-8 sm:text-5xl" onClick={() => { setStarted(true); if ('speechSynthesis' in window) window.speechSynthesis.speak(new SpeechSynthesisUtterance('Hello, Grandpa.')) }}>Start Penny</button>
+          <p className="text-xl text-stone-600 sm:text-2xl">Tap once so Penny can talk out loud.</p>
         </div>
-        : activeReminder ? <>
-          <PennyBird mood="talk" className="mx-auto w-36" />
-          <h1 className="rounded-2xl bg-penny-cream p-5 text-5xl font-bold">{activeReminder.text}</h1>
-          <p>{activeReminder.label}</p>
-          {activeReminder.reminder_audio_url && <p>A message from Lena</p>}
-          <button className={help} disabled={busy} onClick={() => void act(async () => {
+        : activeReminder ? <div className="flex h-full flex-col items-center justify-center gap-5 text-center">
+          <PennyBird mood="talk" className="w-36 sm:w-48" />
+          <h1 className="max-w-4xl text-4xl font-bold sm:text-6xl">{activeReminder.text}</h1>
+          <p className="text-stone-700 sm:text-4xl">{activeReminder.label}</p>
+          {activeReminder.reminder_audio_url && <p className="text-stone-600">A message from Lena</p>}
+          <button className={help + ' px-12 text-4xl sm:px-20 sm:py-8 sm:text-5xl'} disabled={busy} onClick={() => void act(async () => {
             if (activeReminder.type === 'med') {
               await tabletRequest('/api/tablet/done', { schedule_item_id: activeReminder.schedule_item_id })
               await refreshSchedule()
@@ -256,8 +258,9 @@ export default function TabletPage() {
             }
             setReminders((current) => current.slice(1))
           })}>Done</button>
-        </> : card ? <>
-          <Portrait name={card.name} url={card.photo_url} hideName={stage === 'ask'} />
+        </div> : card ? <div className="flex h-full flex-col items-center justify-center gap-6 sm:flex-row sm:gap-14">
+          <div className="rounded-full border-8 border-penny-pink bg-penny-cream p-3"><Avatar person={{ ...card, id: card.person_id }} size={220} hideName={stage === 'ask'} /></div>
+          <div className="space-y-5">
           <h1 className="text-5xl font-bold">{stage === 'ask' ? 'Who is this?' : `${card.name}, ${card.relation ?? 'your friend'}`}</h1>
           {stage === 'ask' ? <div className="flex flex-wrap justify-center gap-4">
             <button className={button} onClick={() => setStage('free')}>I know</button>
@@ -270,8 +273,10 @@ export default function TabletPage() {
             <button className={primary} disabled={busy} onClick={() => answer(stage)}>I got it</button>
             <button className={button} disabled={busy} onClick={() => answer('miss')}>Not quite</button>
           </div>}
-        </> : person ? <>
-          <Portrait name={person.name} url={person.photo_url} />
+          </div>
+        </div> : person ? <div className="flex h-full flex-col items-center justify-center gap-6 sm:flex-row sm:gap-14">
+          <div className="rounded-full border-8 border-penny-pink bg-penny-cream p-3"><Avatar person={person} size={220} /></div>
+          <div className="space-y-4">
           <h1 className="text-5xl font-bold">{person.name === 'Grandpa' ? 'You' : person.name}</h1>
           <p>{person.relation}</p>
           {person.last_called_day && <p>Last called {person.last_called_day}</p>}
@@ -285,41 +290,56 @@ export default function TabletPage() {
           })}>Call {person.name}</button>}
           {person.topics.length > 0 && <p>Things you talk about · {person.topics.join(', ')}</p>}
           <button className={button} onClick={() => setPerson(null)}>{tab === 'My family' ? 'Back to family' : 'Back to calls'}</button>
-        </> : recalling ? <>
+          </div>
+        </div> : recalling ? <div className="flex h-full flex-col items-center justify-center gap-8 text-center">
           <h1 className="text-5xl font-bold">Who called you today?</h1>
           {!recalled && <div className="flex flex-wrap justify-center gap-4">
             {people.filter((p) => p.parent_id && p.id !== 'lena')
               .sort((a, b) => Number(entries.some((e) => e.person_id === b.id)) - Number(entries.some((e) => e.person_id === a.id)))
-              .slice(0, 3).map((p) => <button className={button} key={p.id} onClick={() => answerRecall(p.id)}>{p.name}</button>)}
+              .slice(0, 3).map((p) => <button className={button + ' flex flex-col items-center gap-3'} key={p.id} onClick={() => answerRecall(p.id)}><Avatar person={p} />{p.name}</button>)}
             <button className={button} onClick={() => answerRecall(null)}>I don’t remember</button>
           </div>}
-        </> : tab === 'My family' ? <>
-          <h1 className="text-5xl font-bold">My family</h1>
-          <div className="flex flex-wrap justify-center gap-4">{people.map((p) => <button className={button} key={p.id} onClick={() => openPerson(p.id)}>
-            <Portrait name={p.name} url={p.photo_url} />
-            {p.parent_id === null && p.id === 'grandpa' ? 'You' : p.name}
-          </button>)}</div>
-        </> : tab === 'Calls today' ? <>
-          <h1 className="text-5xl font-bold">Calls today</h1>
-          {entries.length === 0 ? <p>No calls yet today.</p> : entries.slice(0, 4).map((entry) => <button className={button + ' block w-full'} key={entry.person_id + entry.time} onClick={() => openPerson(entry.person_id)}>
-            {entry.name} called at {entry.time}{entry.topic && <span className="block">You talked about {entry.topic}.</span>}
-          </button>)}
-        </> : <>
-          <h1 className="text-5xl font-bold">Today</h1>
-          <ul className="grid gap-3 text-left sm:grid-cols-2">{data?.items.map((i) => {
+        </div> : tab === 'My family' ? <div className="flex h-full flex-col items-center justify-evenly rounded-2xl border-8 border-penny-pink bg-penny-cream shadow-inner">
+          {[people.filter((p) => p.id === 'grandpa'), people.filter((p) => p.parent_id === 'grandpa'), people.filter((p) => p.id !== 'grandpa' && p.parent_id !== 'grandpa')].map((generation, index) =>
+            <div className="flex flex-wrap justify-center gap-5 sm:gap-16" key={index}>{generation.map((p) => <button className="flex flex-col items-center text-2xl font-bold" key={p.id} onClick={() => openPerson(p.id)}>
+              <div className="rounded-full border-4 border-penny-pink p-1"><Avatar person={p} size={76} /></div>
+              {p.id === 'grandpa' ? 'You' : p.name}
+              {p.relation && <span className="text-lg font-normal text-stone-700">{p.relation}</span>}
+            </button>)}</div>)}
+        </div> : tab === 'Calls today' ? <div className="notepad flex h-full overflow-hidden rounded-2xl border border-stone-200 shadow-[0_2px_12px_rgba(0,0,0,0.08)]">
+          <div className="notepad-margin ml-6 w-6 shrink-0 sm:ml-16 sm:w-16" aria-hidden="true" />
+          <div className="flex-1 pr-4 pt-6 sm:pr-10">
+            <h1 className="mb-4 font-hand text-5xl text-penny-olive sm:text-6xl">Calls today</h1>
+            {entries.length === 0 ? <p className="mt-10 font-hand text-5xl text-stone-700">No calls yet today.</p> : <ul className="space-y-6">{entries.slice(0, 4).map((entry) => <li key={entry.person_id + entry.time}>
+              <button className="flex w-full items-center gap-6 text-left" onClick={() => openPerson(entry.person_id)}>
+                <Avatar person={{ ...entry, id: entry.person_id }} size={64} />
+                <span className="font-hand text-4xl leading-tight text-[#2f3a2d] sm:text-5xl">{entry.name} called at {entry.time}{entry.topic && <span className="block text-3xl text-stone-700 sm:text-4xl">You talked about {entry.topic}.</span>}</span>
+              </button></li>)}</ul>}
+          </div>
+        </div> : <div className="flex h-full flex-col">
+          <h1 className="mb-4 text-3xl font-bold sm:text-4xl">Your day</h1>
+          <ul className="grid min-h-0 flex-1 grid-rows-9 gap-1.5">{data?.items.map((i) => {
             const done = data.done_item_ids.includes(i.id) || dismissed.includes(i.id)
-            return <li className={'rounded-2xl p-4 ' + (data.current_item_id === i.id && !done ? 'bg-penny-butter' : 'bg-penny-cream')} key={i.id}>
-              <time>{i.time}</time> · {i.label}
-              {done && <span className="ml-2 inline-block rounded-xl bg-penny-sage px-2">✓ Done</span>}
+            const current = data.current_item_id === i.id
+            const past = data.items.findIndex((item) => item.id === data.current_item_id) > data.items.indexOf(i)
+            return <li className={'flex items-center gap-3 rounded-xl px-3 sm:gap-6 sm:px-6 ' + (current ? 'border-4 border-penny-olive bg-penny-cream' : past ? 'opacity-55' : '')} key={i.id}>
+              <time className="w-24 shrink-0 text-lg tabular-nums sm:w-36 sm:text-2xl">{displayTime(i.time)}</time>
+              <span className="flex-1 text-xl sm:text-3xl">{i.label}</span>
+              {done && <span className="text-lg font-bold text-penny-olive sm:text-2xl">Done</span>}
+              {i.type === 'facecards' && <button className="rounded-xl bg-penny-olive px-4 py-1 text-xl font-bold text-white sm:px-6 sm:py-2 sm:text-2xl" disabled={busy || finishedPictures} onClick={() => void act(openPictures)}>{finishedPictures ? 'Done' : 'Start'}</button>}
+              {i.type === 'recall' && <button className="rounded-xl bg-penny-olive px-4 py-1 text-xl font-bold text-white sm:px-6 sm:py-2 sm:text-2xl" disabled={busy} onClick={() => void act(openRecall)}>Start</button>}
             </li>
           })}</ul>
-          <button className={primary} disabled={busy || finishedPictures} onClick={() => void act(openPictures)}>{finishedPictures ? 'Family pictures finished' : 'Family pictures'}</button>
-        </>}
+        </div>}
+        </div>
       </section>
 
-      <nav aria-label="Tablet sections" className="fixed inset-x-0 bottom-0 grid grid-cols-3 gap-2 border-t border-penny-ink/25 bg-penny-beige p-3">
-        {(['Today', 'Calls today', 'My family'] as const).map((name) => <button className={tab === name ? primary : button} key={name} disabled={!started || busy || !!activeReminder} aria-pressed={tab === name} onClick={() => navigate(name)}>{name}</button>)}
-      </nav>
+      {started && !activeReminder && <nav aria-label="Tablet sections" className="flex gap-2 px-4 pb-4 pt-2 sm:gap-5 sm:px-10 sm:pb-6">
+        {(['Today', 'Calls today', 'My family'] as const).map((name) => {
+          const active = (recalling ? 'Calls today' : person ? 'My family' : tab) === name
+          return <button className={'flex-1 rounded-2xl border-4 py-3 text-xl font-bold sm:py-6 sm:text-3xl ' + (active ? 'border-penny-olive bg-penny-olive text-white' : 'border-[#d6c9ae] bg-penny-cream')} key={name} disabled={busy} aria-pressed={active} onClick={() => navigate(name)}>{name}</button>
+        })}
+      </nav>}
     </main>
   )
 }

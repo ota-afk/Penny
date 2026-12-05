@@ -1,4 +1,3 @@
-@import url("https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=Inter:wght@400;500;600;700&display=swap");
 @import "tailwindcss";
 
 @theme {
@@ -14,7 +13,22 @@
   --color-penny-mauve: #A87D71;
   --font-tablet: "Atkinson Hyperlegible", sans-serif;
   --font-caretaker: Inter, sans-serif;
+  --font-hand: "Caveat", cursive;
 }
+
+.notepad {
+  background-color: #FBF7EE;
+  background-image: repeating-linear-gradient(to bottom, transparent 0, transparent 63px, #c9d8ec 63px, #c9d8ec 64px);
+  background-position: 0 40px;
+}
+.notepad-margin { border-left: 2px solid #FA9DA6; }
+.penny-tablet:has(> [role="dialog"]) > nav { display: none; }
+.penny-enter { animation: penny-enter 350ms ease-out both; }
+@keyframes penny-enter {
+  from { opacity: 0; transform: translateY(12px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@media (prefers-reduced-motion: reduce) { .penny-enter { animation: none; } }
 
 @layer base {
   body {
