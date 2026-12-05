@@ -187,3 +187,51 @@ def test_visit_resets_theos_clock_but_not_the_notepad(client):
 def test_circle_returns_the_callers_own_card(client):
     assert client.get("/api/family/circle", headers={"X-Penny-Token": "theo"}).json()["me"]["id"] == "theo"
     assert client.get("/api/family/circle").json()["me"] is None
+
+
+def test_tier_one_demo_cycle(client, monkeypatch, tmp_path):
+    from app import events
+    from app.caretaker import router as caretaker
+    from app.data import databricks
+    from contextlib import contextmanager
+    from unittest.mock import Mock
+
+    cur = Mock()
+
+    @contextmanager
+    def cursor():
+        yield cur
+
+    monkeypatch.setattr(databricks, "cursor", cursor)
+    monkeypatch.setattr(caretaker, "UPLOADS", tmp_path)
+    login = {"token": "lena", "pin": store.person("lena")["pin"]}
+    assert client.post("/api/caretaker/session", json=login).is_success
+    for _ in range(2):
+        assert client.post("/api/demo/reset").is_success
+        today = client.get("/api/caretaker/today").json()
+        assert today["scores"][0]["id"] == "theo"
+        item = client.get("/api/schedule").json()["items"][0]
+        path = f"/api/schedule/{item['id']}/recording"
+        assert client.post(path, files={"audio": ("voice.webm", b"demo", "audio/webm")}).is_success
+        queued = []
+        with monkeypatch.context() as patch:
+            patch.setattr(events, "listeners", {object(): ("tablet", False)})
+            patch.setattr(events, "broadcast", lambda name, data: queued.append((name, data)))
+            assert client.post(f"/api/tablet/remind/{item['id']}").is_success
+        assert queued[0][0] == "reminder" and queued[0][1]["reminder_audio_url"].startswith("/uploads/reminders/")
+        signed(client, "/twilio/status?person=theo", {"CallSid": "demo", "DialCallStatus": "completed"})
+        with monkeypatch.context() as patch:
+            from app.family import router as family
+            patch.setattr(family, "queue_databricks", databricks.append_event)
+            result = client.post("/api/recap", data={"text": "We talked about fishing."},
+                                 headers={"X-Penny-Token": "theo"})
+            assert result.is_success
+        assert any("penny.demo.recaps" in args.args[0] for args in cur.execute.call_args_list)
+        assert any("penny.demo.topics" in args.args[0] for args in cur.execute.call_args_list)
+        circle = client.get("/api/family/circle", headers={"X-Penny-Token": "maya"}).json()
+        assert "fishing" in client.get("/api/family/nudge", headers={"X-Penny-Token": "maya"}).json()["brief"]
+        assert next(p for p in circle["people"] if p["id"] == "theo")["status_label"] == "Knows you well"
+        assert any(c["topic"] == "fishing" for c in client.get("/api/tablet/notepad").json()["entries"])
+        old = store.person("theo")["half_life"]
+        assert client.post("/api/facecards/result", json={"person_id": "theo", "result": "cued"}).is_success
+        assert store.person("theo")["half_life"] > old

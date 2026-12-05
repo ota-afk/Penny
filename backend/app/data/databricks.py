@@ -23,6 +23,25 @@ def cursor():
 
 def append_event(event: str, data: dict) -> None:
     with cursor() as cur:
+        if event == "recap":
+            common = {key: data[key] for key in ("person_id", "call_id", "topic", "at")}
+            cur.execute(
+                "INSERT INTO penny.demo.recaps (person_id, call_id, topic, created_at, mood, next_brief) "
+                "VALUES (:person_id, :call_id, :topic, CAST(:at AS TIMESTAMP), :mood, :next_brief)",
+                {**common, "mood": data["mood"], "next_brief": data["next_brief"]},
+            )
+            cur.execute(
+                "INSERT INTO penny.demo.topics (person_id, call_id, topic, created_at) "
+                "VALUES (:person_id, :call_id, :topic, CAST(:at AS TIMESTAMP))", common,
+            )
+        if event in ("call", "visit"):
+            cur.execute(
+                "MERGE INTO penny.demo.calls c USING (SELECT :call_id AS id, :person_id AS person_id, "
+                ":channel AS channel, CAST(:at AS TIMESTAMP) AS ts) s ON c.id = s.id "
+                "WHEN NOT MATCHED THEN INSERT (id, person_id, channel, status, started_at, ended_at) "
+                "VALUES (s.id, s.person_id, s.channel, 'ended', s.ts, s.ts)",
+                {key: data[key] for key in ("call_id", "person_id", "channel", "at")},
+            )
         if event == "facecard_result":
             cur.execute(
                 "INSERT INTO penny.demo.facecard_results (person_id, result, created_at) "
@@ -31,14 +50,6 @@ def append_event(event: str, data: dict) -> None:
             )
             cur.execute("UPDATE penny.demo.people SET half_life = :half_life WHERE id = :person",
                         {"half_life": data["half_life"], "person": data["person_id"]})
-        if event == "recap":
-            # The job's next brief reads the latest row of topics (databricks/nudge_job.sql).
-            params = {"call": data.get("call_id"), "person": data["person_id"], "topic": data["topic"]}
-            cur.execute("INSERT INTO penny.demo.topics (person_id, topic, call_id, created_at) "
-                        "VALUES (:person, :topic, :call, current_timestamp())", params)
-            cur.execute("INSERT INTO penny.demo.recaps (call_id, person_id, topic, mood, next_brief, created_at) "
-                        "VALUES (:call, :person, :topic, :mood, :brief, current_timestamp())",
-                        {**params, "mood": data.get("mood"), "brief": data.get("next_brief")})
         if event == "screened_call":
             cur.execute("INSERT INTO penny.demo.screened_calls (caller, category, summary, created_at) "
                         "VALUES (:caller, :category, :summary, CAST(:at AS TIMESTAMP))",

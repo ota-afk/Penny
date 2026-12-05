@@ -125,6 +125,12 @@ async def poll_nudges() -> None:
         await asyncio.sleep(30)
 
 
+def announce_reminder(item: dict) -> None:
+    broadcast("reminder", {"schedule_item_id": item["id"], "label": item["label"], "type": item["type"],
+                           "reminder_audio_url": item.get("reminder_audio_url"),
+                           "text": item.get("reminder_text") or item.get("text") or item["label"]})
+
+
 def check_schedule(now: datetime) -> None:
     if "schedule" not in store.STATE:
         return
@@ -138,9 +144,7 @@ def check_schedule(now: datetime) -> None:
         key = (day, item["id"])
         if tablet_connected and due <= now < due + timedelta(minutes=2) and key not in announced:
             announced.add(key)
-            broadcast("reminder", {"schedule_item_id": item["id"], "label": item["label"], "type": item["type"],
-                                   "reminder_audio_url": item.get("reminder_audio_url"),
-                                   "text": item.get("reminder_text") or item.get("text") or item["label"]})
+            announce_reminder(item)
         if item["type"] == "med" and due >= store.STATE["now"] and now >= due + timedelta(minutes=30) and key not in reports:
             reports[key] = {"date": day, "schedule_item_id": item["id"], "label": item["label"], "status": "missed"}
             queue_databricks("dose", {"person_id": "grandpa", **reports[key]})

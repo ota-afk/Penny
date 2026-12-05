@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import {
-  addMed, addScheduleItem, caretakerToday, contacts, editMed, meds, removeScheduleItem, runNudges, schedule,
+  addMed, addScheduleItem, demoReset, caretakerToday, contacts, editMed, meds, removeScheduleItem, runNudges, schedule,
   searchMeds, stopMed, type Contact, type DrugMatch, type Med, type ScheduleItem, type ScoreRow,
 } from '../../lib/api'
 import { call, register } from '../../lib/penny-call.js'
+import Recorder from '../family/Recorder'
 import PennyBird from '../tablet/PennyBird'
 import { Avatar } from '../../ui/Avatar'
 import { Badge, Button, Card, CardContent, CardDescription, CardHeader, CardTitle, Icon, Tabs } from '../../ui/Primitives'
@@ -15,6 +16,8 @@ type Today = {
   alerts?: { type: string; message: string }[]
   facecards?: { person_id: string; result: string }[]
   doses?: { schedule_item_id: number; label: string; status: string }[]
+  topics?: { person_id: string; topic: string }[]
+  nudges?: { person_id: string; status: string; window: string }[]
   mood?: string | null
 }
 
@@ -120,6 +123,23 @@ export default function CaretakerPage() {
     const person = people.find((entry) => entry.id === result.nudged)
     setStatus(result.nudged ? 'Nudge prepared for ' + (person?.name ?? result.nudged) + '.' : 'No nudge is due.')
   })
+  async function remindNow(id: number) {
+    const response = await fetch('/api/tablet/remind/' + id, { method: 'POST' })
+    if (response.status === 409) { setStatus('Open Penny on the tablet first.', true); return }
+    if (!response.ok) throw new Error()
+    setStatus('Reminder sent to the tablet.')
+  }
+  async function saveVoice(id: number, audio: Blob) {
+    const body = new FormData()
+    body.append('audio', audio)
+    const response = await fetch('/api/schedule/' + id + '/recording', { method: 'POST', body })
+    if (!response.ok) throw new Error()
+    await load()
+  }
+  const resetDemo = () => {
+    if (!window.confirm('Restore the demo story and clear this session’s changes?')) return
+    void act(async () => { await demoReset(); await load(); setStatus('Demo story restored.') })
+  }
   const remove = (id: number) => void act(async () => {
     await removeScheduleItem(id)
     if (mock) setItems((current) => current.filter((row) => row.id !== id))
@@ -128,9 +148,9 @@ export default function CaretakerPage() {
   const sections = [
     { id: 'today', label: <><Icon name="activity" />Today</> },
     { id: 'memory', label: <><Icon name="brain" />Memory</> },
-    { id: 'calendar', label: <><Icon name="calendar" />Calendar</> },
+    { id: 'calendar', label: <><Icon name="calendar" />Schedule</> },
     { id: 'meds', label: <><Icon name="pill" />Meds</> },
-    { id: 'phone', label: <><Icon name="phone" />Phone</> },
+    { id: 'phone', label: <><Icon name="phone" />Phone line</> },
   ] as const
   const doses = today?.doses ?? []
   const alerts = today?.alerts ?? []
@@ -139,7 +159,12 @@ export default function CaretakerPage() {
   const medsDone = doses.filter((dose) => dose.status === 'taken').length
   const scheduleRows = items.map((item) => <li key={item.id} className="flex items-center gap-3 py-1.5">
     <time className="w-12 shrink-0 tabular-nums text-stone-500">{item.time}</time><span className="flex-1">{item.label}</span>
-    {doses.some((dose) => dose.schedule_item_id === item.id && dose.status === 'taken') && <Badge tone="good">Done</Badge>}
+    {item.type === 'med' && <Badge>{({ taken: 'Taken', missed: 'Missed' } as Record<string, string>)[doses.find((dose) => dose.schedule_item_id === item.id)?.status ?? ''] ?? 'Not yet'}</Badge>}
+    {tab === 'today' && !mock && <Button variant="outline" disabled={busy} onClick={() => void act(() => remindNow(item.id))}>Now</Button>}
+    {tab === 'calendar' && !mock && <details><summary className="cursor-pointer">Voice</summary>
+      <Recorder label="Record reminder" seconds={8} onDone={(audio) => saveVoice(item.id, audio)} />
+      {item.reminder_audio_url && <audio className="max-w-40" controls src={item.reminder_audio_url} />}
+    </details>}
     {tab === 'calendar' && <button className="text-penny-rose" aria-label={'Remove ' + item.label} disabled={busy} onClick={() => remove(item.id)}>Remove</button>}
   </li>)
   return (
@@ -152,6 +177,7 @@ export default function CaretakerPage() {
               <img src="/brand/logo-bold.png" alt="Penny" className="h-10 w-auto rounded-full bg-penny-cream px-3 py-1" />
               <span className="text-sm">Caretaker{signedIn ? ' · ' + (identity === 'rosa' ? 'Rosa' : 'Lena') : ''}</span>
             </div>
+            {signedIn && <Button variant="outline" disabled={busy} onClick={resetDemo}>Demo reset</Button>}
             {signedIn && <Button variant="outline" disabled={busy} onClick={checkIn}><Icon name="phone" /> Check in on Grandpa</Button>}
           </div>
           <div className="grid items-center gap-4 px-5 py-7 sm:grid-cols-2 sm:gap-6 sm:px-8 md:py-9 lg:grid-cols-[1.1fr_0.9fr_1.2fr]">
@@ -216,7 +242,12 @@ export default function CaretakerPage() {
               <td className="p-2"><Badge tone={row.label === 'Knows you well' ? 'good' : row.label === 'Could use a call' ? 'okay' : 'low'}>{row.label}</Badge></td>
             </tr>)}</tbody>
           </table></div>
-          <CardDescription className="mt-4">Estimated strength reflects recent contact and face cards. Next to call also considers time since the last call.</CardDescription></CardContent>
+          <CardDescription className="mt-4">Estimated strength reflects recent contact and face cards. Next to call also considers time since the last call.</CardDescription>
+            <h3 className="mt-5 font-semibold">Recent topics</h3>
+            {today?.topics?.length ? <ul>{today.topics.map((entry, i) => <li key={i}>{people.find(p => p.id === entry.person_id)?.name} · {entry.topic}</li>)}</ul> : <p>No topics yet.</p>}
+            <h3 className="mt-4 font-semibold">Nudge status</h3>
+            {today?.nudges?.length ? <ul>{today.nudges.map(n => <li key={n.person_id}>{people.find(p => p.id === n.person_id)?.name} · {n.status} · {n.window}</li>)}</ul> : <p>No nudges yet.</p>}
+          </CardContent>
         </Card>}
         {tab === 'calendar' && <div className="grid gap-5 lg:grid-cols-[1fr_320px]">
           <Card><CardHeader><CardTitle className="flex items-center gap-2"><Icon name="calendar" />Daily schedule</CardTitle></CardHeader>

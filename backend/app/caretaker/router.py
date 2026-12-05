@@ -7,8 +7,11 @@ from urllib.parse import urlencode
 from urllib.request import urlopen
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, UploadFile
 from pydantic import BaseModel, ConfigDict, Field
+
+from app import events
+from app.family.router import UPLOADS, _read_audio
 
 from app.caretaker.auth import SESSION_COOKIE, SignIn, require_caretaker, sign_in
 from app.data import store
@@ -34,6 +37,9 @@ def caretaker_today():
     ], "screened_calls": store.STATE["screened_calls"], "alerts": store.STATE["alerts"],
         "facecards": [c for c in store.STATE["facecards"] if c["at"].date() == now.date()],
         "doses": [d for d in store.STATE["dose_reports"].values() if d["date"] == now.date().isoformat()],
+        "topics": store.STATE["topics"][:6],
+        "nudges": [{"person_id": pid, "status": n["status"], "window": n["window"]}
+                   for pid, n in store.STATE.get("nudges", {}).items()],
         "mood": store.STATE.get("mood")}
 
 
@@ -58,6 +64,34 @@ async def schedule_add(body: ScheduleIn):
     store.STATE["next_schedule_id"] += 1
     store.STATE["schedule"].append({"id": item_id, **body.model_dump()})
     return {"items": store.schedule_items()}
+
+
+def schedule_item(item_id: int) -> dict:
+    item = next((row for row in store.STATE["schedule"] if row["id"] == item_id), None)
+    if item is None:
+        raise HTTPException(404, "Schedule item not found.")
+    return item
+
+
+@private.post("/api/tablet/remind/{item_id}")
+async def remind_now(item_id: int):
+    item = schedule_item(item_id)
+    if not any(token == "tablet" for token, _ in events.listeners.values()):
+        raise HTTPException(409, "Open Penny on the tablet first.")
+    events.announce_reminder(item)
+    return {"ok": True}
+
+
+@private.post("/api/schedule/{item_id}/recording")
+async def record_reminder(item_id: int, audio: UploadFile):
+    data, ext = await _read_audio(audio)
+    item = schedule_item(item_id)
+    folder = UPLOADS / "reminders"
+    folder.mkdir(parents=True, exist_ok=True)
+    name = f"{uuid4().hex}.{ext}"
+    (folder / name).write_bytes(data)
+    item["reminder_audio_url"] = f"/uploads/reminders/{name}"
+    return {"ok": True}
 
 
 @private.delete("/api/schedule/{item_id}")

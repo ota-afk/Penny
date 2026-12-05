@@ -118,7 +118,10 @@ async def recap(audio: UploadFile | None = File(None), text: str = Form(""), cal
         mine = [c for c in calls if c["person_id"] == pid and (not call_id or c.get("id") == call_id)]
         if mine:
             mine[-1]["topic"] = topic
-    queue_databricks("recap", {"person_id": pid, "call_id": call_id or None, **result})
+    latest_call = next((c for c in reversed(store.STATE["calls"]) if c["person_id"] == pid
+                        and (not call_id or c.get("id") == call_id)), {})
+    queue_databricks("recap", {"person_id": pid, "call_id": latest_call.get("id"),
+                               "at": datetime.now(store.tz()).isoformat(), **result})
     broadcast("recap_done", {"person_id": pid, "topic": topic})
     broadcast("score_updated")
     return {"topic": topic, "next_brief": result["next_brief"]}  # mood stays caretaker-only
