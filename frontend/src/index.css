@@ -1,1 +1,17 @@
 @import "tailwindcss";
+
+@theme {
+  --color-penny-pink: #fa9da6;
+  --color-penny-blush: #fbccd4;
+  --color-penny-yellow: #fbdfa2;
+  --color-penny-cream: #f3e2c6;
+  --color-penny-sage: #8eb694;
+  --color-penny-ink: #302527;
+  --color-penny-outline: #876d65;
+}
+
+@layer base {
+  body {
+    @apply bg-penny-cream text-penny-ink;
+  }
+}

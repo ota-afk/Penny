@@ -6,14 +6,16 @@ import {
 import { useLoad } from '../../lib/useLoad'
 import { call, register } from '../../lib/penny-call.js'
 
-const button = 'min-h-20 rounded-2xl bg-white px-6 py-3 font-semibold shadow-sm ring-2 ring-stone-300 focus-visible:outline-4'
-const primary = button + ' bg-rose-200 ring-rose-400'
+const control = 'min-h-20 rounded-2xl px-6 py-3 font-semibold shadow-sm ring-2 ring-penny-outline focus-visible:outline-4 focus-visible:outline-penny-ink'
+const button = control + ' bg-white'
+const primary = control + ' bg-penny-blush'
+const help = control + ' bg-penny-pink'
 const clock = (date: Date) => date.toTimeString().slice(0, 5)
 
 function Portrait({ name, url, hideName = false }: { name: string; url: string | null; hideName?: boolean }) {
   return url
     ? <img className="mx-auto size-32 rounded-2xl object-cover" src={url} alt={hideName ? '' : name} />
-    : <span aria-hidden="true" className="mx-auto grid size-24 place-items-center rounded-full bg-rose-100 text-4xl">{hideName ? '?' : name[0]}</span>
+    : <span aria-hidden="true" className="mx-auto grid size-24 place-items-center rounded-full bg-penny-sage text-4xl">{hideName ? '?' : name[0]}</span>
 }
 
 export default function TabletPage() {
@@ -105,10 +107,10 @@ export default function TabletPage() {
   }
 
   return (
-    <main className="flex min-h-dvh flex-col bg-[#fbf3e8] px-5 pb-28 pt-5 text-[28px] text-stone-950">
+    <main className="flex min-h-dvh flex-col px-5 pb-28 pt-5 text-[28px]">
       <header className="flex flex-wrap items-center justify-between gap-4">
         <p>{now.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })} · {now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</p>
-        <button className={primary} disabled={busy} onClick={() => void act(async () => {
+        <button className={help} disabled={busy} onClick={() => void act(async () => {
           await alertHelp()
           setFeedback(import.meta.env.VITE_USE_MOCK === 'true' ? 'Demo help request.' : 'Help requested.')
         })}>I need help</button>
@@ -119,7 +121,7 @@ export default function TabletPage() {
         {feedback && <p role="status">{feedback}</p>}
         {!started ? <button className={primary} onClick={() => { setStarted(true); if ('speechSynthesis' in window) window.speechSynthesis.speak(new SpeechSynthesisUtterance('Hello, Grandpa.')) }}>Start Penny</button>
         : activeReminder ? <>
-          <h1 className="text-5xl font-bold">{activeReminder.label}</h1>
+          <h1 className="rounded-2xl bg-penny-yellow p-5 text-5xl font-bold">{activeReminder.label}</h1>
           <button className={primary} disabled={busy} onClick={() => void act(async () => {
             await markDone(activeReminder.id)
             setDone((ids) => [...ids, activeReminder.id])
@@ -184,8 +186,8 @@ export default function TabletPage() {
         </>}
       </section>
 
-      <nav aria-label="Tablet sections" className="fixed inset-x-0 bottom-0 grid grid-cols-3 gap-2 border-t border-stone-300 bg-[#fbf3e8] p-3">
-        {(['Today', 'Calls today', 'My family'] as const).map((name) => <button className={tab === name ? primary : button} key={name} disabled={!started || busy} aria-pressed={tab === name} onClick={() => navigate(name)}>{name}</button>)}
+      <nav aria-label="Tablet sections" className="fixed inset-x-0 bottom-0 grid grid-cols-3 gap-2 border-t border-penny-outline bg-penny-cream p-3">
+        {(['Today', 'Calls today', 'My family'] as const).map((name) => <button className={tab === name ? control + ' bg-penny-sage' : button} key={name} disabled={!started || busy} aria-pressed={tab === name} onClick={() => navigate(name)}>{name}</button>)}
       </nav>
     </main>
   )

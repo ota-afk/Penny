@@ -15,9 +15,9 @@ type Today = {
 }
 
 const mock = import.meta.env.VITE_USE_MOCK === 'true'
-const panel = 'rounded-3xl border border-stone-200 bg-white p-6'
-const field = 'rounded-xl border border-stone-400 px-3 py-2'
-const button = 'rounded-xl bg-rose-900 px-4 py-2 font-semibold text-white disabled:opacity-50'
+const panel = 'rounded-3xl border border-penny-outline/40 bg-white p-6'
+const field = 'rounded-xl border border-penny-outline px-3 py-2'
+const button = 'rounded-xl border border-penny-outline bg-penny-pink px-4 py-2 font-semibold text-penny-ink disabled:opacity-50'
 
 export default function CaretakerPage() {
   const [today, setToday] = useState<Today>()
@@ -99,10 +99,10 @@ export default function CaretakerPage() {
   }
 
   return (
-    <main className="min-h-dvh bg-[#f8f1e9] p-5 text-stone-900 sm:p-10">
+    <main className="min-h-dvh p-5 sm:p-10">
       <div className="mx-auto max-w-6xl space-y-6">
-        <header><p className="font-semibold text-rose-900">Penny</p><h1 className="text-4xl font-bold">Caretaker dashboard</h1></header>
-        {status && <p role="status">{status}</p>}
+        <header><p className="font-semibold">Penny</p><h1 className="text-4xl font-bold">Caretaker dashboard</h1></header>
+        {status && <p role="status" className="rounded-xl bg-penny-yellow px-4 py-2">{status}</p>}
         {!signedIn ? <form className={panel + ' grid max-w-sm gap-4'} onSubmit={signIn}>
           <label className="grid gap-1">Account<select className={field} name="token"><option value="lena">Lena</option><option value="rosa">Rosa</option></select></label>
           <label className="grid gap-1">PIN<input className={field} name="pin" type="password" inputMode="numeric" pattern="[0-9]{4}" required /></label>
@@ -117,7 +117,7 @@ export default function CaretakerPage() {
               })}>Run nudges</button>
             </div>
             <div className="overflow-auto"><table className="w-full text-left">
-              <thead className="border-b border-stone-200"><tr>{['Person', 'Half-life', 'Strength', 'Priority', 'Family sees'].map((title) => <th className="p-2" key={title} scope="col">{title}</th>)}</tr></thead>
+              <thead className="bg-penny-blush"><tr>{['Person', 'Half-life', 'Strength', 'Priority', 'Family sees'].map((title) => <th className="p-2" key={title} scope="col">{title}</th>)}</tr></thead>
               <tbody>{today?.scores.map((row) => <tr className="border-b border-stone-100" key={row.id}>
                 <th scope="row" className="p-2">{row.name}</th>
                 <td className="p-2 tabular-nums">{row.half_life.toFixed(2)}</td>
