@@ -13,7 +13,12 @@ router = APIRouter()
 
 @router.get("/api/tablet/today")
 def today():
-    return {"items": store.schedule_items()}
+    now = datetime.now(store.tz())
+    items = store.schedule_items()
+    current = next((item["id"] for item in reversed(items) if item["time"] <= now.strftime("%H:%M")), None)
+    done = [item_id for (day, item_id), report in store.STATE["dose_reports"].items()
+            if day == now.date().isoformat() and report["status"] == "taken"]
+    return {"items": items, "current_item_id": current, "done_item_ids": done}
 
 
 @router.get("/api/tablet/notepad")

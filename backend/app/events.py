@@ -90,10 +90,12 @@ def check_schedule(now: datetime) -> None:
         hour, minute = map(int, item["time"].split(":"))
         due = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
         key = (day, item["id"])
-        if due <= now < due + timedelta(minutes=2) and key not in announced:
+        tablet_connected = any(token == "tablet" for token, _ in listeners.values())
+        if tablet_connected and due <= now < due + timedelta(minutes=2) and key not in announced:
             announced.add(key)
             broadcast("reminder", {"schedule_item_id": item["id"], "label": item["label"], "type": item["type"],
-                                   "reminder_audio_url": item.get("reminder_audio_url"), "text": item["label"]})
+                                   "reminder_audio_url": item.get("reminder_audio_url"),
+                                   "text": item.get("reminder_text") or item.get("text") or item["label"]})
         if item["type"] == "med" and due >= store.STATE["now"] and now >= due + timedelta(minutes=30) and key not in reports:
             reports[key] = {"date": day, "schedule_item_id": item["id"], "label": item["label"], "status": "missed"}
             alert = {"type": "missed_dose", "message": f"{item['label']} was not marked done."}

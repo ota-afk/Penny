@@ -1,9 +1,8 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useEffectEvent, useState } from 'react'
 import {
-  alertHelp, setToken, faceCardResult, faceCardsNext, markDone, notepad, personPage, recall, tabletToday, tree,
-  type FaceCard, type FaceResult, type NotepadEntry, type PersonPage, type TreePerson,
+  alertHelp, setToken, notepad, personPage, tree,
+  type FaceCard, type FaceResult, type NotepadEntry, type PersonPage, type ScheduleItem, type TreePerson,
 } from '../../lib/api'
-import { useLoad } from '../../lib/useLoad'
 import { call, register } from '../../lib/penny-call.js'
 import IncomingCall from './IncomingCall'
 
@@ -11,7 +10,29 @@ const control = 'min-h-20 rounded-2xl px-6 py-3 font-semibold shadow-sm ring-2 r
 const button = control + ' bg-white'
 const primary = control + ' bg-penny-blush'
 const help = control + ' bg-penny-pink'
-const clock = (date: Date) => date.toTimeString().slice(0, 5)
+
+type Reminder = {
+  schedule_item_id: number
+  label: string
+  type: string
+  reminder_audio_url: string | null
+  text: string
+}
+type TabletSchedule = { items: ScheduleItem[]; current_item_id: number | null; done_item_ids: number[] }
+
+async function tabletRequest<T>(path: string, body?: object): Promise<T> {
+  const response = await fetch(path, {
+    method: body ? 'POST' : 'GET',
+    headers: { 'X-Penny-Token': 'tablet', ...(body ? { 'Content-Type': 'application/json' } : {}) },
+    body: body ? JSON.stringify(body) : undefined,
+  })
+  if (!response.ok) throw new Error('Tablet request failed')
+  return response.json()
+}
+
+function speaking(active: boolean) {
+  window.dispatchEvent(new CustomEvent('penny-speaking', { detail: active }))
+}
 
 function Portrait({ name, url, hideName = false }: { name: string; url: string | null; hideName?: boolean }) {
   return url
@@ -20,7 +41,8 @@ function Portrait({ name, url, hideName = false }: { name: string; url: string |
 }
 
 export default function TabletPage() {
-  const { data, error } = useLoad(tabletToday)
+  const [data, setData] = useState<TabletSchedule>()
+  const [error, setError] = useState(false)
   const [started, setStarted] = useState(false)
   const [tab, setTab] = useState<'Today' | 'Calls today' | 'My family'>('Today')
   const [now, setNow] = useState(() => new Date())
@@ -29,40 +51,130 @@ export default function TabletPage() {
   const [person, setPerson] = useState<PersonPage | null>(null)
   const [cards, setCards] = useState<FaceCard[]>([])
   const [stage, setStage] = useState<'ask' | 'free' | 'cued' | 'reveal'>('ask')
-  const [done, setDone] = useState<number[]>([])
+  const [dismissed, setDismissed] = useState<number[]>([])
   const [feedback, setFeedback] = useState('')
   const [busy, setBusy] = useState(false)
   const [recalled, setRecalled] = useState(false)
   const [finishedPictures, setFinishedPictures] = useState(false)
   const [recalling, setRecalling] = useState(false)
   const card = cards[0]
-  const reminder = data?.items.find((item) => item.type === 'med' && item.time === clock(now) && !done.includes(item.id))
-  const [activeReminder, setActiveReminder] = useState<typeof reminder>()
-  const [spoken, setSpoken] = useState<number[]>([])
+  const [reminders, setReminders] = useState<Reminder[]>([])
+  const activeReminder = reminders[0]
+
+  async function refreshSchedule() {
+    try {
+      setData(await tabletRequest<TabletSchedule>('/api/tablet/today'))
+      setError(false)
+    } catch { setError(true) }
+  }
+
+  async function openPictures() {
+    if (finishedPictures || cards.length) return
+    setCards((await tabletRequest<{ cards: FaceCard[] }>('/api/facecards/next')).cards)
+    setStage('ask')
+    setPerson(null)
+    setRecalling(false)
+    setTab('Today')
+  }
+
+  async function openRecall() {
+    const [calls, family] = await Promise.all([notepad(), tree()])
+    setEntries(calls.entries)
+    setPeople(family.people)
+    setCards([])
+    setPerson(null)
+    setRecalling(true)
+    setTab('Today')
+  }
+
+  const onReminder = useEffectEvent((event: MessageEvent<string>) => {
+    const reminder = JSON.parse(event.data) as Reminder
+    void refreshSchedule()
+    if (reminder.type === 'facecards' || reminder.type === 'recall') {
+      void (reminder.type === 'facecards' ? openPictures() : openRecall())
+        .catch(() => setFeedback('That activity couldn’t open. Try again from Today.'))
+      return
+    }
+    setReminders((current) => current.some((item) => item.schedule_item_id === reminder.schedule_item_id)
+      ? current : [...current, reminder])
+  })
+
+  const onScoreUpdated = useEffectEvent(async () => {
+    try {
+      if (person) {
+        const updated = await personPage(person.id)
+        setPerson((current) => current?.id === updated.id ? updated : current)
+      } else if (recalling || tab === 'Calls today') {
+        setEntries((await notepad()).entries)
+        if (recalling) setPeople((await tree()).people)
+      } else if (tab === 'My family') {
+        setPeople((await tree()).people)
+      } else {
+        await refreshSchedule()
+      }
+    } catch { setFeedback('Couldn’t refresh this screen.') }
+  })
 
   useEffect(() => {
     if (!started) return
     setToken('tablet')
+    const feed = new EventSource('/api/events?token=tablet')
+    const refresh = () => { void onScoreUpdated() }
+    const reminder = (event: MessageEvent<string>) => onReminder(event)
+    feed.addEventListener('open', refresh)
+    feed.addEventListener('reminder', reminder)
+    feed.addEventListener('score_updated', refresh)
     const timer = window.setInterval(() => {
       setNow(new Date())
       void fetch('/api/health').catch(() => {})
     }, 30_000)
-    return () => window.clearInterval(timer)
+    return () => {
+      window.clearInterval(timer)
+      feed.removeEventListener('open', refresh)
+      feed.removeEventListener('reminder', reminder)
+      feed.removeEventListener('score_updated', refresh)
+      feed.close()
+    }
   }, [started])
 
   useEffect(() => {
-    if (!started || !reminder || spoken.includes(reminder.id) || activeReminder) return
-    const pending = window.setTimeout(() => {
-      setActiveReminder(reminder)
-      setSpoken((ids) => [...ids, reminder.id])
-      if (reminder.reminder_audio_url) {
-        void new Audio(reminder.reminder_audio_url).play().catch(() => {})
-      } else if ('speechSynthesis' in window) {
-        window.speechSynthesis.speak(new SpeechSynthesisUtterance(reminder.label))
+    if (!activeReminder) return
+    let disposed = false
+    let utterance: SpeechSynthesisUtterance | undefined
+    const audio = activeReminder.reminder_audio_url ? new Audio(activeReminder.reminder_audio_url) : undefined
+    const start = () => speaking(true)
+    const stop = () => speaking(false)
+    function speak() {
+      if (disposed || utterance || !('speechSynthesis' in window) || !activeReminder) return
+      utterance = new SpeechSynthesisUtterance(activeReminder.text)
+      utterance.onstart = start
+      utterance.onend = stop
+      utterance.onerror = stop
+      window.speechSynthesis.speak(utterance)
+    }
+    if (audio) {
+      audio.addEventListener('playing', start)
+      audio.addEventListener('pause', stop)
+      audio.addEventListener('ended', stop)
+      audio.addEventListener('error', speak)
+      void audio.play().catch(speak)
+    } else speak()
+    return () => {
+      disposed = true
+      if (audio) {
+        audio.removeEventListener('playing', start)
+        audio.removeEventListener('pause', stop)
+        audio.removeEventListener('ended', stop)
+        audio.removeEventListener('error', speak)
+        audio.pause()
       }
-    }, 0)
-    return () => window.clearTimeout(pending)
-  }, [started, reminder, spoken, activeReminder])
+      if (utterance) {
+        utterance.onstart = utterance.onend = utterance.onerror = null
+        window.speechSynthesis.cancel()
+      }
+      stop()
+    }
+  }, [activeReminder])
 
   async function act(action: () => Promise<void>) {
     if (busy) return
@@ -76,6 +188,7 @@ export default function TabletPage() {
     void act(async () => {
       if (next === 'Calls today') setEntries((await notepad()).entries)
       if (next === 'My family') setPeople((await tree()).people)
+      if (next === 'Today') await refreshSchedule()
       setPerson(null)
       setCards([])
       setRecalling(false)
@@ -94,14 +207,15 @@ export default function TabletPage() {
   function answer(result: FaceResult) {
     if (!card) return
     void act(async () => {
-      await faceCardResult(card.person_id, result)
+      await tabletRequest('/api/facecards/result', { person_id: card.person_id, result })
       setStage('reveal')
     })
   }
 
   function answerRecall(id: string | null) {
     void act(async () => {
-      await recall(id, id === null ? 'dont_remember' : entries.some((entry) => entry.person_id === id) ? 'free' : 'miss')
+      const result = id === null ? 'dont_remember' : entries.some((entry) => entry.person_id === id) ? 'free' : 'miss'
+      await tabletRequest('/api/tablet/recall', { person_id: id, result })
       setRecalled(true)
       setFeedback(entries[0] ? `${entries[0].name} called at ${entries[0].time}.` : 'There were no calls today.')
     })
@@ -123,11 +237,17 @@ export default function TabletPage() {
         {feedback && <p role="status">{feedback}</p>}
         {!started ? <button className={primary} onClick={() => { setStarted(true); if ('speechSynthesis' in window) window.speechSynthesis.speak(new SpeechSynthesisUtterance('Hello, Grandpa.')) }}>Start Penny</button>
         : activeReminder ? <>
-          <h1 className="rounded-2xl bg-penny-yellow p-5 text-5xl font-bold">{activeReminder.label}</h1>
-          <button className={primary} disabled={busy} onClick={() => void act(async () => {
-            await markDone(activeReminder.id)
-            setDone((ids) => [...ids, activeReminder.id])
-            setActiveReminder(undefined)
+          <h1 className="rounded-2xl bg-penny-yellow p-5 text-5xl font-bold">{activeReminder.text}</h1>
+          <p>{activeReminder.label}</p>
+          {activeReminder.reminder_audio_url && <p>A message from Lena</p>}
+          <button className={help} disabled={busy} onClick={() => void act(async () => {
+            if (activeReminder.type === 'med') {
+              await tabletRequest('/api/tablet/done', { schedule_item_id: activeReminder.schedule_item_id })
+              await refreshSchedule()
+            } else {
+              setDismissed((ids) => [...ids, activeReminder.schedule_item_id])
+            }
+            setReminders((current) => current.slice(1))
           })}>Done</button>
         </> : card ? <>
           <Portrait name={card.name} url={card.photo_url} hideName={stage === 'ask'} />
@@ -179,17 +299,19 @@ export default function TabletPage() {
           </button>)}
         </> : <>
           <h1 className="text-5xl font-bold">Today</h1>
-          <ul className="grid gap-3 text-left sm:grid-cols-2">{data?.items.map((i) => <li className="rounded-2xl bg-white p-4" key={i.id}><time>{i.time}</time> · {i.label}</li>)}</ul>
-          <button className={button} disabled={busy || finishedPictures} onClick={() => void act(async () => { setStage('ask'); setCards((await faceCardsNext()).cards) })}>{finishedPictures ? 'Family pictures finished' : 'Family pictures'}</button>
-          {clock(now) >= '19:00' && <button className={button} disabled={busy} onClick={() => void act(async () => {
-            const [calls, family] = await Promise.all([notepad(), tree()])
-            setEntries(calls.entries); setPeople(family.people); setRecalling(true)
-          })}>Who called today?</button>}
+          <ul className="grid gap-3 text-left sm:grid-cols-2">{data?.items.map((i) => {
+            const done = data.done_item_ids.includes(i.id) || dismissed.includes(i.id)
+            return <li className={'rounded-2xl p-4 ' + (data.current_item_id === i.id && !done ? 'bg-penny-yellow' : 'bg-white')} key={i.id}>
+              <time>{i.time}</time> · {i.label}
+              {done && <span className="ml-2 inline-block rounded-xl bg-penny-sage px-2">✓ Done</span>}
+            </li>
+          })}</ul>
+          <button className={button} disabled={busy || finishedPictures} onClick={() => void act(openPictures)}>{finishedPictures ? 'Family pictures finished' : 'Family pictures'}</button>
         </>}
       </section>
 
       <nav aria-label="Tablet sections" className="fixed inset-x-0 bottom-0 grid grid-cols-3 gap-2 border-t border-penny-outline bg-penny-cream p-3">
-        {(['Today', 'Calls today', 'My family'] as const).map((name) => <button className={tab === name ? control + ' bg-penny-sage' : button} key={name} disabled={!started || busy} aria-pressed={tab === name} onClick={() => navigate(name)}>{name}</button>)}
+        {(['Today', 'Calls today', 'My family'] as const).map((name) => <button className={tab === name ? control + ' bg-penny-sage' : button} key={name} disabled={!started || busy || !!activeReminder} aria-pressed={tab === name} onClick={() => navigate(name)}>{name}</button>)}
       </nav>
     </main>
   )
