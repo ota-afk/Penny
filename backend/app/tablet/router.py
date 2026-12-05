@@ -1,12 +1,15 @@
 """Tablet endpoints. Responses contain no numeric memory scores."""
+import re
 from datetime import datetime
 from typing import Literal
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 from pydantic import BaseModel
 
+from app import services
 from app.data import store
 from app.events import broadcast, queue_databricks
+from app.family.router import _read_audio as read_audio  # same audio checks as greetings and recaps
 
 router = APIRouter()
 
@@ -85,9 +88,27 @@ async def facecards_result(body: FaceResult):
     return {"ok": True}
 
 
+def said_name(words: str, person: dict) -> bool:
+    """Whole words only, so "granddaughter" doesn't count as "daughter" (docs/status.md Tier 2 item 1)."""
+    said = set(re.findall(r"[a-z]+", words.lower()))
+    relation = (person.get("relation") or "").lower().split()
+    # The relation's last word: "your grandson" -> "grandson", "your home aide" -> "aide".
+    return person["name"].lower() in said or bool(relation and relation[-1] in said)
+
+
 @router.post("/api/facecards/voice")
-def facecards_voice():
-    raise HTTPException(501, "Voice face cards require Coder A's transcription integration.")
+async def facecards_voice(audio: UploadFile = File(...), person_id: str = Form(...)):
+    """Tier 2 item 1: Grandpa says who it is; a match counts as free. No match -> the buttons stay."""
+    p = store.person(person_id)
+    if not p or p["role"] == "patient":
+        raise HTTPException(404, "Face card not found.")
+    data, ext = await read_audio(audio)
+    # None = no ElevenLabs key or STT failed: no match, so Grandpa uses the buttons.
+    words = await services.transcribe(data, f"facecard.{ext}") or ""
+    matched = said_name(words, p)
+    if matched:
+        await facecards_result(FaceResult(person_id=p["id"], result="free"))
+    return {"matched": matched}
 
 
 class RecallIn(BaseModel):

@@ -1,6 +1,6 @@
 import { useEffect, useEffectEvent, useState } from 'react'
 import {
-  alertHelp, setToken, notepad, personPage, tree,
+  alertHelp, faceCardVoice, setToken, notepad, personPage, tree,
   type FaceCard, type FaceResult, type NotepadEntry, type PersonPage, type ScheduleItem, type TreePerson,
 } from '../../lib/api'
 import { call, register } from '../../lib/penny-call.js'
@@ -8,6 +8,7 @@ import IncomingCall from './IncomingCall'
 import PennyBird from './PennyBird'
 import { Avatar } from '../../ui/Avatar'
 import VoiceClue from './VoiceClue'
+import Recorder from '../family/Recorder'
 
 const control = 'min-h-20 rounded-2xl border-2 border-penny-ink px-6 py-3 font-bold focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-penny-ink'
 const button = control + ' bg-penny-cream'
@@ -271,7 +272,11 @@ export default function TabletPage() {
           </div> : stage === 'reveal' ? <>
             <p>{card.memory_line}</p>
             <button className={primary} onClick={() => { setCards(cards.slice(1)); setStage('ask'); if (cards.length === 1) setFinishedPictures(true) }}>{cards.length > 1 ? 'Next picture' : 'Back to Today'}</button>
-          </> : <div className="flex justify-center gap-4">
+          </> : <div className="flex flex-wrap justify-center gap-4">
+            {/* Tier 2 item 1: say the name; a match is saved as free on the server. The buttons stay as fallback. */}
+            {stage === 'free' && <Recorder label="Say it" seconds={5} onDone={async (audio) => {
+              if ((await faceCardVoice(audio, card.person_id)).matched) setStage('reveal')
+            }} />}
             <button className={primary} disabled={busy} onClick={() => answer(stage)}>I got it</button>
             <button className={button} disabled={busy} onClick={() => answer('miss')}>Show me</button>
           </div>}

@@ -150,6 +150,15 @@ def test_alerts_ring_rosa_only_during_her_shift(monkeypatch):
         assert alerts.on_shift_phone() == phone, hour
 
 
+def test_face_card_voice_matches_whole_words_only():
+    from app.tablet.router import said_name
+
+    maya = {"name": "Maya", "relation": "your granddaughter"}
+    lena = {"name": "Lena", "relation": "your daughter"}
+    assert said_name("That's Maya!", maya) and said_name("my granddaughter", maya)
+    assert not said_name("my granddaughter", lena)
+
+
 def test_recap_parses_fenced_json():
     reply = '```json\n{"topic": "fishing", "mood": "happy", "next_brief": "Ask about fishing"}\n```'
     assert services.parse_recap(reply)["topic"] == "fishing"
