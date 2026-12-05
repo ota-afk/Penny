@@ -1,13 +1,19 @@
 """Caretaker-only dashboard, schedule, contacts, and medication views."""
-from datetime import datetime
-from typing import Literal
+import json
+import logging
+from datetime import date, datetime
+from typing import Annotated, Literal
+from urllib.parse import urlencode
+from urllib.request import urlopen
+from uuid import uuid4
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
-from pydantic import BaseModel, Field
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.caretaker.auth import SESSION_COOKIE, SignIn, require_caretaker, sign_in
 from app.data import store
 
+log = logging.getLogger(__name__)
 router = APIRouter()
 private = APIRouter(dependencies=[Depends(require_caretaker)])
 
@@ -88,12 +94,107 @@ def meds():
     return store.STATE["meds"]
 
 
+# Tier 2 item 6 (docs/caretaker.md). Fallback when RxNorm is down: names only, rxcui None (unknown).
+FALLBACK_MEDS = [
+    "Amlodipine", "Atorvastatin", "Donepezil", "Galantamine", "Lisinopril", "Losartan", "Levothyroxine",
+    "Metformin", "Metoprolol", "Memantine", "Omeprazole", "Rivastigmine", "Sertraline", "Simvastatin",
+    "Hydrochlorothiazide", "Furosemide", "Warfarin", "Aspirin", "Vitamin D", "Acetaminophen",
+]
+_rxnorm_cache: dict[str, list[dict]] = {}  # query -> RxNorm matches; only real answers are kept
+TIME = r"^(?:[01]\d|2[0-3]):[0-5]\d$"
+
+
+def _rxnorm(q: str) -> list[dict] | None:
+    """Up to 10 {rxcui, name}. None = RxNorm couldn't be reached, so the caller uses the local list."""
+    url = "https://rxnav.nlm.nih.gov/REST/drugs.json?" + urlencode({"name": q})
+    try:
+        with urlopen(url, timeout=3) as r:  # short: the caretaker is waiting on this
+            groups = json.load(r).get("drugGroup", {}).get("conceptGroup") or []
+    except (OSError, ValueError) as e:  # network error, timeout or bad JSON
+        log.warning("RxNorm unavailable, using the local med list: %s", e)
+        return None
+    drugs = [c for g in groups for c in g.get("conceptProperties") or []]
+    return [{"rxcui": c["rxcui"], "name": c["name"]} for c in drugs[:10]]
+
+
 @private.get("/api/meds/search")
+def meds_search(q: str = Query(min_length=3, max_length=60)):
+    key = q.strip().lower()
+    if key not in _rxnorm_cache:
+        found = _rxnorm(key)
+        if found is None:
+            return [{"rxcui": None, "name": n} for n in FALLBACK_MEDS if key in n.lower()][:10]
+        _rxnorm_cache[key] = found
+    return _rxnorm_cache[key]
+
+
+class Pharmacy(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name: str = Field(min_length=1, max_length=80)
+    phone: str = Field(min_length=3, max_length=30)
+
+
+class MedChange(BaseModel):
+    """What the caretaker may edit. extra=forbid: a typo like "dose" is an error, not ignored."""
+    model_config = ConfigDict(extra="forbid")
+    dose_text: str | None = Field(None, min_length=1, max_length=60)
+    times: list[Annotated[str, Field(pattern=TIME)]] | None = Field(None, min_length=1, max_length=6)
+    photo_url: str | None = None
+    reminder_audio_url: str | None = None
+    refill_days: int | None = Field(None, ge=0, le=365)
+    pharmacy: Pharmacy | None = None
+
+
+class MedIn(MedChange):
+    rxcui: str | None = None  # None = picked from the local fallback list
+    rxnorm_name: str = Field(min_length=1, max_length=200)
+    short_name: str = Field(min_length=1, max_length=60)
+    dose_text: str = Field(min_length=1, max_length=60)
+    times: list[Annotated[str, Field(pattern=TIME)]] = Field(min_length=1, max_length=6)
+    start_date: date
+
+
+def _med(med_id: str) -> dict:
+    med = next((m for m in store.STATE["meds"] if m["id"] == med_id), None)
+    if not med:
+        raise HTTPException(404, "Medication not found.")
+    return med
+
+
+def _reschedule(med: dict) -> None:
+    """One daily `med` schedule item per time; none once the med is stopped (the tablet stops reminding)."""
+    store.STATE["schedule"] = [i for i in store.STATE["schedule"] if i.get("med_id") != med["id"]]
+    for t in med["times"] if med["active"] else []:
+        store.STATE["schedule"].append({"id": store.STATE["next_schedule_id"], "time": t,
+                                        "label": med["short_name"], "type": "med", "med_id": med["id"]})
+        store.STATE["next_schedule_id"] += 1
+
+
 @private.post("/api/meds")
+def med_add(body: MedIn):
+    med = {**body.model_dump(mode="json"), "id": f"med-{uuid4().hex[:8]}", "active": True}
+    store.STATE["meds"].append(med)
+    _reschedule(med)
+    return med
+
+
 @private.patch("/api/meds/{med_id}")
+def med_edit(med_id: str, body: MedChange):
+    med = _med(med_id)
+    change = body.model_dump(mode="json", exclude_unset=True)
+    med.update(change)
+    if "times" in change:  # only then, so seeded labels like "Breakfast and vitamin" stay
+        _reschedule(med)
+    return med
+
+
 @private.post("/api/meds/{med_id}/stop")
-def meds_tier_two():
-    raise HTTPException(501, "Full medication management is a Tier 2 task.")
+def med_stop(med_id: str):
+    """Inactive, future reminders removed; the med and its dose history stay."""
+    med = _med(med_id)
+    med["active"] = False
+    _reschedule(med)
+    return med
 
 
 router.include_router(private)

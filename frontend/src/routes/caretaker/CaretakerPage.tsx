@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import {
-  addScheduleItem, caretakerToday, contacts, meds, removeScheduleItem, runNudges, schedule,
-  type Contact, type Med, type ScheduleItem, type ScoreRow,
+  addMed, addScheduleItem, caretakerToday, contacts, editMed, meds, removeScheduleItem, runNudges, schedule,
+  searchMeds, stopMed, type Contact, type DrugMatch, type Med, type ScheduleItem, type ScoreRow,
 } from '../../lib/api'
 import { call, register } from '../../lib/penny-call.js'
 import PennyBird from '../tablet/PennyBird'
@@ -232,10 +232,7 @@ export default function CaretakerPage() {
             </form></CardContent>
           </Card>
         </div>}
-        {tab === 'meds' && <Card><CardHeader><CardTitle className="flex items-center gap-2"><Icon name="pill" />Current meds</CardTitle></CardHeader>
-          <CardContent><ul className="divide-y divide-[#e4d9c3]">{medications.filter((item) => item.active).map((item) => <li className="py-3" key={item.id}>
-            <p className="font-medium">{item.short_name}</p><p className="text-sm text-stone-500">{item.dose_text} · {item.times.join(', ')}</p></li>)}</ul></CardContent>
-        </Card>}
+        {tab === 'meds' && <MedsTab medications={medications} busy={busy} act={act} reload={load} />}
         {tab === 'phone' && <Card><CardHeader><CardTitle className="flex items-center gap-2"><Icon name="list" />Approved contacts</CardTitle></CardHeader>
           <CardContent><ul className="divide-y divide-[#e4d9c3] text-sm">{people.map((person) => <li className="flex items-center gap-3 py-2" key={person.id}>
             <Avatar person={person} size={32} /><span className="font-medium">{person.name}</span><span className="text-stone-500">{person.relation ?? person.role}</span></li>)}</ul></CardContent>
@@ -243,6 +240,114 @@ export default function CaretakerPage() {
       </Tabs>}
     </main>
   )
+}
+
+// "08:00, 20:00" -> ['08:00', '20:00']; the backend rejects anything that isn't HH:MM.
+const timesOf = (data: FormData) => String(data.get('times')).split(',').map((t) => t.trim()).filter(Boolean)
+
+// Tier 2 item 6 (docs/caretaker.md): RxNorm search, add, edit dose/times/refill, stop. Dose history is not built.
+function MedsTab({ medications, busy, act, reload }: {
+  medications: Med[]; busy: boolean; act: (action: () => Promise<void>) => Promise<void>; reload: () => Promise<void>
+}) {
+  const [query, setQuery] = useState('')
+  const [matches, setMatches] = useState<DrugMatch[]>([])
+  const [picked, setPicked] = useState<DrugMatch | null>(null)  // null = no drug chosen yet
+  const [editing, setEditing] = useState<string | null>(null)  // id of the med whose edit form is open
+
+  useEffect(() => {
+    if (query.trim().length < 3) return  // spec: search after 3 typed letters
+    const timer = window.setTimeout(() => {
+      searchMeds(query.trim()).then(setMatches).catch(() => setMatches([]))
+    }, 300)  // wait for a pause in typing, so RxNorm isn't asked on every key
+    return () => window.clearTimeout(timer)
+  }, [query])
+
+  function add(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!picked) return
+    const form = event.currentTarget
+    const data = new FormData(form)
+    const pharmacy = String(data.get('pharmacy_name')).trim()
+    void act(async () => {
+      await addMed({
+        rxcui: picked.rxcui, rxnorm_name: picked.name, short_name: String(data.get('short_name')),
+        dose_text: String(data.get('dose_text')), times: timesOf(data), start_date: String(data.get('start_date')),
+        ...(data.get('refill_days') ? { refill_days: Number(data.get('refill_days')) } : {}),
+        ...(pharmacy ? { pharmacy: { name: pharmacy, phone: String(data.get('pharmacy_phone')) } } : {}),
+      })
+      form.reset()
+      setPicked(null)
+      setQuery('')
+      await reload()
+    })
+  }
+
+  function edit(event: FormEvent<HTMLFormElement>, id: string) {
+    event.preventDefault()
+    const data = new FormData(event.currentTarget)
+    void act(async () => {
+      await editMed(id, {
+        dose_text: String(data.get('dose_text')), times: timesOf(data),
+        ...(data.get('refill_days') ? { refill_days: Number(data.get('refill_days')) } : {}),
+      })
+      setEditing(null)
+      await reload()
+    })
+  }
+
+  const stop = (id: string) => void act(async () => { await stopMed(id); await reload() })
+  const stopped = medications.filter((m) => !m.active)
+
+  return <div className="grid gap-4 lg:grid-cols-2">
+    <Card><CardHeader><CardTitle className="flex items-center gap-2"><Icon name="pill" />Current meds</CardTitle></CardHeader>
+      <CardContent><ul className="divide-y divide-[#e4d9c3]">{medications.filter((m) => m.active).map((m) => <li className="space-y-2 py-3" key={m.id}>
+        <div className="flex items-start justify-between gap-3">
+          <div><p className="font-medium">{m.short_name}</p>
+            <p className="text-sm text-stone-500">{m.dose_text} · {m.times.join(', ')}
+              {m.refill_days != null && ` · refill in ${m.refill_days} days`}</p>
+            {m.pharmacy && <p className="text-sm text-stone-500">{m.pharmacy.name} · {m.pharmacy.phone}</p>}</div>
+          <div className="flex gap-2">
+            <Button variant="outline" onClick={() => setEditing(editing === m.id ? null : m.id)}>Edit</Button>
+            <Button variant="danger" disabled={busy} onClick={() => stop(m.id)}>Stop this med</Button>
+          </div>
+        </div>
+        {editing === m.id && <form className="grid gap-2 text-sm sm:grid-cols-3" onSubmit={(e) => edit(e, m.id)}>
+          <label>Dose<input className={field} name="dose_text" defaultValue={m.dose_text} required maxLength={60} /></label>
+          <label>Times<input className={field} name="times" defaultValue={m.times.join(', ')} required /></label>
+          <label>Refill in (days)<input className={field} name="refill_days" type="number" min={0} max={365} defaultValue={m.refill_days ?? ''} /></label>
+          <Button type="submit" disabled={busy}>Save</Button>
+        </form>}
+      </li>)}</ul>
+      {stopped.length > 0 && <details className="mt-3 text-sm text-stone-500"><summary>Stopped meds ({stopped.length})</summary>
+        <ul>{stopped.map((m) => <li key={m.id}>{m.short_name} · {m.dose_text}</li>)}</ul></details>}
+      </CardContent>
+    </Card>
+    <Card><CardHeader><CardTitle>Add a med</CardTitle></CardHeader>
+      <CardContent className="space-y-3 text-sm">
+        <p className="text-stone-500">Penny reminds; it doesn't give medical advice. Follow the prescription label.</p>
+        <label className="block">Search by name<input className={field} value={query} placeholder="Type 3 letters" onChange={(e) => { setQuery(e.target.value); setPicked(null) }} /></label>
+        {!picked && query.trim().length >= 3 && <ul className="max-h-48 overflow-auto rounded-lg border border-[#d6c9ae]">
+          {matches.map((d) => <li key={(d.rxcui ?? '') + d.name}>
+            <button type="button" className="w-full px-3 py-2 text-left hover:bg-penny-beige" onClick={() => setPicked(d)}>{d.name}</button></li>)}
+          {matches.length === 0 && <li className="px-3 py-2 text-stone-500">No matches yet.</li>}
+        </ul>}
+        {picked && <form key={picked.name} className="grid gap-3" onSubmit={add}>
+          <p className="font-medium">{picked.name}</p>
+          <div className="grid grid-cols-2 gap-3">
+            <label>Short name<input className={field} name="short_name" defaultValue={picked.name.slice(0, 60)} required maxLength={60} /></label>
+            <label>Dose<input className={field} name="dose_text" placeholder="1 tablet" required maxLength={60} /></label>
+            <label>Daily times<input className={field} name="times" placeholder="08:00, 20:00" required /></label>
+            <label>Start date<input className={field} name="start_date" type="date" required /></label>
+            <label>Refill in (days)<input className={field} name="refill_days" type="number" min={0} max={365} /></label>
+            <span />
+            <label>Pharmacy<input className={field} name="pharmacy_name" maxLength={80} /></label>
+            <label>Pharmacy phone<input className={field} name="pharmacy_phone" maxLength={30} /></label>
+          </div>
+          <Button type="submit" disabled={busy}>Add med</Button>
+        </form>}
+      </CardContent>
+    </Card>
+  </div>
 }
 
 function Stat({ label, value, alert = false }: { label: string; value: string | number; alert?: boolean }) {

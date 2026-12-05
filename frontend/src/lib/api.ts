@@ -30,13 +30,20 @@ export interface ScoreRow {
   id: string; name: string; role: string; half_life: number; strength: number
   priority: number; days_since_call: number; label: string
 }
-export interface Med { id: string; short_name: string; dose_text: string; times: string[]; active: boolean }
-export interface Contact { id: string; name: string; relation: string | null; role: string }
-export interface DrugMatch { rxcui: string; name: string }
-export interface NewMed {
-  rxcui: string; rxnorm_name: string; short_name: string; dose_text: string; times: string[]
-  photo_url?: string; reminder_audio_url?: string; start_date: string
+export interface Med {
+  id: string; short_name: string; dose_text: string; times: string[]; active: boolean
+  refill_days?: number | null; pharmacy?: Pharmacy | null
 }
+export interface Contact { id: string; name: string; relation: string | null; role: string }
+// rxcui null = from the local fallback list (RxNorm was down).
+export interface DrugMatch { rxcui: string | null; name: string }
+export interface Pharmacy { name: string; phone: string }
+export interface NewMed {
+  rxcui: string | null; rxnorm_name: string; short_name: string; dose_text: string; times: string[]
+  photo_url?: string; reminder_audio_url?: string; start_date: string
+  refill_days?: number; pharmacy?: Pharmacy
+}
+export type MedChange = Partial<Pick<NewMed, 'dose_text' | 'times' | 'photo_url' | 'reminder_audio_url' | 'refill_days' | 'pharmacy'>>
 
 // The personal link token (PROPOSED: the seed ID), sent with every request.
 let token = ''
@@ -98,5 +105,5 @@ export const contacts = () => call<{ people: Contact[] }>('GET', '/api/contacts'
 export const meds = () => call<Med[]>('GET', '/api/meds', null, mock.meds)
 export const searchMeds = (q: string) => call<DrugMatch[]>('GET', `/api/meds/search?q=${encodeURIComponent(q)}`, null, () => [])
 export const addMed = (m: NewMed) => call<Med>('POST', '/api/meds', m, () => { throw new Error('Tier 2: not in the mock') })
-export const editMed = (id: string, patch: Partial<NewMed>) => call<Med>('PATCH', `/api/meds/${id}`, patch, () => { throw new Error('Tier 2: not in the mock') })
+export const editMed = (id: string, patch: MedChange) => call<Med>('PATCH', `/api/meds/${id}`, patch, () => { throw new Error('Tier 2: not in the mock') })
 export const stopMed = (id: string) => call<Med>('POST', `/api/meds/${id}/stop`, null, () => { throw new Error('Tier 2: not in the mock') })
