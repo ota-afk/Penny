@@ -15,9 +15,9 @@ type Today = {
 }
 
 const mock = import.meta.env.VITE_USE_MOCK === 'true'
-const panel = 'rounded-3xl border border-penny-outline/40 bg-white p-6'
-const field = 'rounded-xl border border-penny-outline px-3 py-2'
-const button = 'rounded-xl border border-penny-outline bg-penny-pink px-4 py-2 font-semibold text-penny-ink disabled:opacity-50'
+const panel = 'rounded-3xl border border-penny-ink/20 bg-penny-cream p-6'
+const field = 'rounded-xl border border-penny-ink/60 bg-penny-cream px-3 py-2'
+const button = 'rounded-xl bg-penny-olive px-4 py-2 font-semibold text-white disabled:opacity-50'
 
 export default function CaretakerPage() {
   const [today, setToday] = useState<Today>()
@@ -99,10 +99,10 @@ export default function CaretakerPage() {
   }
 
   return (
-    <main className="min-h-dvh p-5 sm:p-10">
+    <main className="min-h-dvh p-5 font-caretaker sm:p-10">
       <div className="mx-auto max-w-6xl space-y-6">
         <header><p className="font-semibold">Penny</p><h1 className="text-4xl font-bold">Caretaker dashboard</h1></header>
-        {status && <p role="status" className="rounded-xl bg-penny-yellow px-4 py-2">{status}</p>}
+        {status && <p role="status" className="rounded-xl bg-penny-blush px-4 py-2">{status}</p>}
         {!signedIn ? <form className={panel + ' grid max-w-sm gap-4'} onSubmit={signIn}>
           <label className="grid gap-1">Account<select className={field} name="token"><option value="lena">Lena</option><option value="rosa">Rosa</option></select></label>
           <label className="grid gap-1">PIN<input className={field} name="pin" type="password" inputMode="numeric" pattern="[0-9]{4}" required /></label>
@@ -117,16 +117,16 @@ export default function CaretakerPage() {
               })}>Run nudges</button>
             </div>
             <div className="overflow-auto"><table className="w-full text-left">
-              <thead className="bg-penny-blush"><tr>{['Person', 'Half-life', 'Strength', 'Priority', 'Family sees'].map((title) => <th className="p-2" key={title} scope="col">{title}</th>)}</tr></thead>
-              <tbody>{today?.scores.map((row) => <tr className="border-b border-stone-100" key={row.id}>
+              <thead className="bg-penny-beige"><tr>{['Person', 'Half-life', 'Strength', 'Priority', 'Family sees'].map((title) => <th className="p-2" key={title} scope="col">{title}</th>)}</tr></thead>
+              <tbody>{today?.scores.map((row) => <tr className="border-b border-penny-ink/10" key={row.id}>
                 <th scope="row" className="p-2">{row.name}</th>
                 <td className="p-2 tabular-nums">{row.half_life.toFixed(2)}</td>
                 <td className="p-2 tabular-nums">{row.strength.toFixed(2)}</td>
                 <td className="p-2 tabular-nums">{row.priority.toFixed(2)}</td>
-                <td className="p-2">{row.label}</td>
+                <td className="p-2"><span className={'inline-block rounded-lg px-2 py-1 ' + (row.label === 'Knows you well' ? 'bg-penny-sage' : row.label === 'Could use a call' ? 'bg-penny-butter' : 'bg-penny-beige')}>{row.label}</span></td>
               </tr>)}</tbody>
             </table></div>
-            <p className="mt-4 text-sm text-stone-700">Strength = 2 raised to −days since exposure ÷ half-life. Priority = 0.6 × (1 − strength) + 0.4 × min(days since call ÷ 14, 1).</p>
+            <p className="mt-4 text-sm">Strength = 2 raised to −days since exposure ÷ half-life. Priority = 0.6 × (1 − strength) + 0.4 × min(days since call ÷ 14, 1).</p>
           </section>
           <div className="grid gap-6 lg:grid-cols-2">
             <section className={panel + ' space-y-3'}>
@@ -146,7 +146,7 @@ export default function CaretakerPage() {
               {today?.mood && <p>Mood · {today.mood}</p>}
               {today?.doses?.map((dose) => <p key={dose.schedule_item_id}>{dose.label} · {dose.status === 'taken' ? 'Marked done' : dose.status}</p>)}
               <h3 className="text-lg font-semibold">Alerts</h3>
-              {today?.alerts?.length ? today.alerts.map((alert, index) => <p key={index}>{alert.message}</p>) : <p>No alerts</p>}
+              {today?.alerts?.length ? today.alerts.map((alert, index) => <p className="rounded-xl bg-penny-blush p-3" key={index}>{alert.message}</p>) : <p>No alerts</p>}
             </section>
             <section className={panel + ' space-y-3'}>
               <h2 className="text-2xl font-bold">Medication reminders</h2>
@@ -155,9 +155,9 @@ export default function CaretakerPage() {
           </div>
           <section className={panel + ' space-y-4'}>
             <h2 className="text-2xl font-bold">Daily schedule</h2>
-            <ul className="divide-y divide-stone-200">{items.map((item) => <li className="flex items-center justify-between gap-3 py-2" key={item.id}>
+            <ul className="divide-y divide-penny-ink/15">{items.map((item) => <li className="flex items-center justify-between gap-3 py-2" key={item.id}>
               <span><time>{item.time}</time> · {item.label}</span>
-              <button className="font-semibold text-rose-900" aria-label={`Remove ${item.label}`} disabled={busy} onClick={() => void act(async () => {
+              <button className="font-semibold text-penny-rose" aria-label={`Remove ${item.label}`} disabled={busy} onClick={() => void act(async () => {
                 await removeScheduleItem(item.id)
                 if (mock) setItems((current) => current.filter((row) => row.id !== item.id))
                 else await load()

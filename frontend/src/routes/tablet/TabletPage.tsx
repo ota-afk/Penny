@@ -6,10 +6,10 @@ import {
 import { call, register } from '../../lib/penny-call.js'
 import IncomingCall from './IncomingCall'
 
-const control = 'min-h-20 rounded-2xl px-6 py-3 font-semibold shadow-sm ring-2 ring-penny-outline focus-visible:outline-4 focus-visible:outline-penny-ink'
-const button = control + ' bg-white'
-const primary = control + ' bg-penny-blush'
-const help = control + ' bg-penny-pink'
+const control = 'min-h-20 rounded-2xl border-2 border-penny-ink px-6 py-3 font-bold focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-penny-ink'
+const button = control + ' bg-penny-cream'
+const primary = control + ' border-penny-ink bg-penny-olive text-white'
+const help = control + ' border-4 bg-penny-pink text-penny-ink'
 
 type Reminder = {
   schedule_item_id: number
@@ -37,7 +37,7 @@ function speaking(active: boolean) {
 function Portrait({ name, url, hideName = false }: { name: string; url: string | null; hideName?: boolean }) {
   return url
     ? <img className="mx-auto size-32 rounded-2xl object-cover" src={url} alt={hideName ? '' : name} />
-    : <span aria-hidden="true" className="mx-auto grid size-24 place-items-center rounded-full bg-penny-sage text-4xl">{hideName ? '?' : name[0]}</span>
+    : <span aria-hidden="true" className="mx-auto grid size-24 place-items-center rounded-full bg-penny-cream text-4xl">{hideName ? '?' : name[0]}</span>
 }
 
 export default function TabletPage() {
@@ -222,7 +222,7 @@ export default function TabletPage() {
   }
 
   return (
-    <main className="flex min-h-dvh flex-col px-5 pb-28 pt-5 text-[28px]">
+    <main className="flex min-h-dvh flex-col px-5 pb-28 pt-5 font-tablet text-[28px]">
       {started && <IncomingCall />}
       <header className="flex flex-wrap items-center justify-between gap-4">
         <p>{now.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })} · {now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</p>
@@ -233,11 +233,11 @@ export default function TabletPage() {
       </header>
 
       <section className="mx-auto my-auto w-full max-w-5xl space-y-5 py-8 text-center">
-        {error && <p role="alert">Today’s schedule couldn’t load.</p>}
-        {feedback && <p role="status">{feedback}</p>}
+        {error && <p role="alert" className="rounded-2xl bg-penny-blush p-3 text-penny-rose">Today’s schedule couldn’t load.</p>}
+        {feedback && <p role="status" className="rounded-2xl bg-penny-blush p-3">{feedback}</p>}
         {!started ? <button className={primary} onClick={() => { setStarted(true); if ('speechSynthesis' in window) window.speechSynthesis.speak(new SpeechSynthesisUtterance('Hello, Grandpa.')) }}>Start Penny</button>
         : activeReminder ? <>
-          <h1 className="rounded-2xl bg-penny-yellow p-5 text-5xl font-bold">{activeReminder.text}</h1>
+          <h1 className="rounded-2xl bg-penny-cream p-5 text-5xl font-bold">{activeReminder.text}</h1>
           <p>{activeReminder.label}</p>
           {activeReminder.reminder_audio_url && <p>A message from Lena</p>}
           <button className={help} disabled={busy} onClick={() => void act(async () => {
@@ -301,17 +301,17 @@ export default function TabletPage() {
           <h1 className="text-5xl font-bold">Today</h1>
           <ul className="grid gap-3 text-left sm:grid-cols-2">{data?.items.map((i) => {
             const done = data.done_item_ids.includes(i.id) || dismissed.includes(i.id)
-            return <li className={'rounded-2xl p-4 ' + (data.current_item_id === i.id && !done ? 'bg-penny-yellow' : 'bg-white')} key={i.id}>
+            return <li className={'rounded-2xl p-4 ' + (data.current_item_id === i.id && !done ? 'bg-penny-butter' : 'bg-penny-cream')} key={i.id}>
               <time>{i.time}</time> · {i.label}
               {done && <span className="ml-2 inline-block rounded-xl bg-penny-sage px-2">✓ Done</span>}
             </li>
           })}</ul>
-          <button className={button} disabled={busy || finishedPictures} onClick={() => void act(openPictures)}>{finishedPictures ? 'Family pictures finished' : 'Family pictures'}</button>
+          <button className={primary} disabled={busy || finishedPictures} onClick={() => void act(openPictures)}>{finishedPictures ? 'Family pictures finished' : 'Family pictures'}</button>
         </>}
       </section>
 
-      <nav aria-label="Tablet sections" className="fixed inset-x-0 bottom-0 grid grid-cols-3 gap-2 border-t border-penny-outline bg-penny-cream p-3">
-        {(['Today', 'Calls today', 'My family'] as const).map((name) => <button className={tab === name ? control + ' bg-penny-sage' : button} key={name} disabled={!started || busy || !!activeReminder} aria-pressed={tab === name} onClick={() => navigate(name)}>{name}</button>)}
+      <nav aria-label="Tablet sections" className="fixed inset-x-0 bottom-0 grid grid-cols-3 gap-2 border-t border-penny-ink/25 bg-penny-beige p-3">
+        {(['Today', 'Calls today', 'My family'] as const).map((name) => <button className={tab === name ? primary : button} key={name} disabled={!started || busy || !!activeReminder} aria-pressed={tab === name} onClick={() => navigate(name)}>{name}</button>)}
       </nav>
     </main>
   )

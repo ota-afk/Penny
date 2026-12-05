@@ -1,17 +1,23 @@
+@import url("https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=Inter:wght@400;500;600;700&display=swap");
 @import "tailwindcss";
 
 @theme {
-  --color-penny-pink: #fa9da6;
-  --color-penny-blush: #fbccd4;
-  --color-penny-yellow: #fbdfa2;
-  --color-penny-cream: #f3e2c6;
-  --color-penny-sage: #8eb694;
-  --color-penny-ink: #302527;
-  --color-penny-outline: #876d65;
+  --color-penny-beige: #F3E2C6;
+  --color-penny-cream: #FBF3E4;
+  --color-penny-ink: #1F1A14;
+  --color-penny-olive: #4E5C4B;
+  --color-penny-pink: #FA9DA6;
+  --color-penny-blush: #FBCCD4;
+  --color-penny-rose: #8A4F47;
+  --color-penny-sage: #8EB694;
+  --color-penny-butter: #FBDFA2;
+  --color-penny-mauve: #A87D71;
+  --font-tablet: "Atkinson Hyperlegible", sans-serif;
+  --font-caretaker: Inter, sans-serif;
 }
 
 @layer base {
   body {
-    @apply bg-penny-cream text-penny-ink;
+    @apply bg-penny-beige text-penny-ink;
   }
 }
