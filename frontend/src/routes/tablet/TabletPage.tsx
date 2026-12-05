@@ -37,8 +37,14 @@ const HINTS: Record<string, string> = {
   rosa: 'She comes in the evenings to help you at home.',
 }
 
-// Today's high and low in °F. Null = no location set or the fetch failed; the header then shows only the date.
-type Weather = { high: number; low: number }
+// Today's high in °F and WMO weather code. Null = no location set or the fetch failed; the header then shows only the date.
+type Weather = { high: number; code: number }
+
+// WMO weather code (Open-Meteo `weather_code`) in one plain word.
+function condition(code: number) {
+  return code === 0 ? 'Sunny' : code <= 2 ? 'Partly cloudy' : code === 3 ? 'Cloudy' : code <= 48 ? 'Foggy'
+    : code <= 67 || (code >= 80 && code <= 82) ? 'Rainy' : code <= 86 ? 'Snowy' : 'Stormy'
+}
 
 // A plain clothing tip, because people with dementia often dress the same whatever the weather.
 function dressTip(high: number) {
@@ -77,7 +83,7 @@ export default function TabletPage() {
   const visitReply = lastVisit?.date === now.toDateString() ? lastVisit : null
   const shownReply = recallKind === 'visit' ? visitReply : recallReply
   // Mock mode gets a fixed cold day so the demo shows the tip without network.
-  const [weather, setWeather] = useState<Weather | null>(() => import.meta.env.VITE_USE_MOCK === 'true' ? { high: 34, low: 22 } : null)
+  const [weather, setWeather] = useState<Weather | null>(() => import.meta.env.VITE_USE_MOCK === 'true' ? { high: 34, code: 3 } : null)
   const [finishedPictures, setFinishedPictures] = useState(false)
   const [recallDay, setRecallDay] = useState<string | null>(null)
   const recalling = recallDay === now.toDateString()
@@ -120,12 +126,14 @@ export default function TabletPage() {
   useEffect(() => {
     const { VITE_USE_MOCK, VITE_WEATHER_LAT: lat, VITE_WEATHER_LON: lon } = import.meta.env
     if (VITE_USE_MOCK === 'true' || !lat || !lon) return
+    const request = new AbortController()  // cleanup cancels the fetch, so nothing updates a closed screen
     // Open-Meteo: free, no API key. Coordinates come from .env so the real location stays out of Git.
-    fetch(`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&daily=temperature_2m_max,temperature_2m_min&temperature_unit=fahrenheit&timezone=auto&forecast_days=1`)
+    fetch(`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&daily=temperature_2m_max,weather_code&temperature_unit=fahrenheit&timezone=auto&forecast_days=1`, { signal: request.signal })
       .then((response) => response.ok ? response.json() : Promise.reject(new Error(`weather ${response.status}`)))
-      .then((body) => setWeather({ high: Math.round(body.daily.temperature_2m_max[0]), low: Math.round(body.daily.temperature_2m_min[0]) }))
+      .then((body) => setWeather({ high: Math.round(body.daily.temperature_2m_max[0]), code: body.daily.weather_code[0] }))
       // Weather is extra: on failure the header just shows the date, but leave a trace for whoever debugs it.
-      .catch((error) => console.warn('Weather unavailable', error))
+      .catch((error) => { if (!request.signal.aborted) console.warn('Weather unavailable', error) })
+    return () => request.abort()
   }, [])
 
   async function refreshSchedule() {
@@ -356,9 +364,11 @@ export default function TabletPage() {
     <main className="penny-tablet flex h-dvh select-none flex-col overflow-hidden bg-penny-beige font-tablet text-[28px] text-penny-ink">
       <IncomingCall />
       <header className="flex items-center justify-between gap-4 px-4 pb-2 pt-4 sm:px-10 sm:pt-6">
-        <div><div className="text-2xl font-bold sm:text-4xl">{now.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}</div>
-          <div className="text-xl text-stone-700 sm:text-3xl">{now.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}</div>
-          {weather && <div className="text-xl text-stone-700 sm:text-3xl">High {weather.high}° · Low {weather.low}° · {dressTip(weather.high)}</div>}</div>
+        {/* Welcome screen: date and weather; every other screen: the time only (asked for on demo day). */}
+        <div>{!activeReminder && !card && !person && !recalling && tab === 'Today' ? <>
+          <div className="text-2xl font-bold sm:text-4xl">{now.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}</div>
+          {weather && <div className="text-xl text-stone-700 sm:text-3xl">{condition(weather.code)} · High {weather.high}° · {dressTip(weather.high)}</div>}
+        </> : <div className="text-2xl font-bold sm:text-4xl">{now.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}</div>}</div>
         <button className="rounded-2xl border-4 border-penny-ink/70 bg-penny-pink px-4 py-3 text-xl font-bold shadow-md active:scale-95 sm:px-8 sm:py-5 sm:text-3xl" disabled={busy} onClick={() => void act(async () => {
           setToken('tablet')
           await alertHelp()
