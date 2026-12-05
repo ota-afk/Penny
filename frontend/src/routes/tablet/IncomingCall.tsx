@@ -2,6 +2,7 @@
 // for 5 seconds, then answers by itself. Mounted by TabletPage once "Start Penny" is tapped (sound is allowed).
 // The primer: big photo, name, relation, last topic, and the caller's own recorded hello.
 import { useEffect, useState } from 'react'
+import { Avatar } from '../../ui/Avatar'
 import { personPage, type PersonPage } from '../../lib/api'
 import { answer, hangUp, onIncoming, register } from '../../lib/penny-call.js'
 
@@ -58,10 +59,10 @@ export default function IncomingCall() {
   // Covers only the middle: the date, the help button and the bottom bar stay visible (design rules 4, 5, 10).
   return (
     <div role="dialog" aria-live="assertive" aria-label={`${caller} is calling`}
-      className="fixed inset-x-0 bottom-28 top-24 z-40 grid place-items-center bg-penny-blush px-5 text-center">
+      className="fixed inset-x-0 bottom-28 top-24 z-40 grid place-items-center bg-penny-cream px-5 text-center">
       <div className="space-y-6">
         <p className="text-4xl">{live ? 'You are talking with' : 'Calling you now'}</p>
-        {profile?.photo_url && <img className="mx-auto size-56 rounded-3xl object-cover" src={profile.photo_url} alt="" />}
+        <Avatar person={profile ?? { id: caller.toLowerCase(), name: caller }} size={176} ring hideName />
         <h1 className="text-7xl font-bold">{caller}</h1>
         {profile?.relation && <p className="text-4xl">{profile.relation}</p>}
         {profile?.topics[0] && <p className="text-3xl">You talked about {profile.topics[0]}.</p>}

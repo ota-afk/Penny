@@ -4,6 +4,7 @@ const colors: Record<string, string> = {
 
 // Crop the view of the original JPEGs, without resizing or recompressing the files.
 const demoPortraits: Record<string, { file: string; width: number; crop: [number, number, number] }> = {
+  grandpa: { file: 'grandad', width: 320, crop: [135, 0, 167] },
   maya: { file: 'granddaughter', width: 429, crop: [76, 32, 239] },
   lena: { file: 'daughter', width: 399, crop: [90, 111, 251] },
   theo: { file: 'grandson', width: 479, crop: [76, 111, 338] },

@@ -31,6 +31,9 @@ export default function CaretakerPage() {
   const { notify: setStatus, stack } = useToasts()
   const [tab, setTab] = useState<'today' | 'memory' | 'calendar' | 'meds' | 'phone'>('today')
   const [busy, setBusy] = useState(false)
+  const [todayLabel] = useState(() => new Intl.DateTimeFormat('en-US', {
+    timeZone: 'America/Los_Angeles', weekday: 'long', month: 'long', day: 'numeric',
+  }).format(new Date()))
 
   const load = useCallback(async () => {
     const [overview, plan, list, directory] = await Promise.all([caretakerToday(), schedule(), meds(), contacts()])
@@ -133,19 +136,42 @@ export default function CaretakerPage() {
   const alerts = today?.alerts ?? []
   const calls = today?.calls ?? []
   const results = today?.facecards ?? []
+  const medsDone = doses.filter((dose) => dose.status === 'taken').length
   const scheduleRows = items.map((item) => <li key={item.id} className="flex items-center gap-3 py-1.5">
     <time className="w-12 shrink-0 tabular-nums text-stone-500">{item.time}</time><span className="flex-1">{item.label}</span>
     {doses.some((dose) => dose.schedule_item_id === item.id && dose.status === 'taken') && <Badge tone="good">Done</Badge>}
     {tab === 'calendar' && <button className="text-penny-rose" aria-label={'Remove ' + item.label} disabled={busy} onClick={() => remove(item.id)}>Remove</button>}
   </li>)
   return (
-    <main className="min-h-dvh bg-penny-beige font-caretaker">
+    <main className="min-h-dvh bg-penny-beige font-caretaker text-penny-ink">
       {stack}
-      <header className="border-b border-[#d6c9ae] bg-penny-cream">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-6 py-4">
-          <div className="flex items-center gap-3"><img src="/brand/logo-bold.png" alt="Penny" className="h-14 w-auto" />
-            <span className="text-stone-500">Caretaker{signedIn ? ' · ' + (identity === 'rosa' ? 'Rosa' : 'Lena') : ''}</span></div>
-          {signedIn && <Button variant="outline" disabled={busy} onClick={checkIn}><Icon name="phone" /> Check in on Grandpa</Button>}
+      <header className="mx-auto max-w-6xl px-4 py-4 sm:px-6 sm:py-6">
+        <div className="overflow-hidden rounded-[2rem] border border-penny-olive bg-penny-olive text-penny-cream shadow-lg">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-penny-cream/25 px-5 py-3 sm:px-8">
+            <div className="flex items-center gap-3">
+              <img src="/brand/logo-bold.png" alt="Penny" className="h-10 w-auto rounded-full bg-penny-cream px-3 py-1" />
+              <span className="text-sm">Caretaker{signedIn ? ' · ' + (identity === 'rosa' ? 'Rosa' : 'Lena') : ''}</span>
+            </div>
+            {signedIn && <Button variant="outline" disabled={busy} onClick={checkIn}><Icon name="phone" /> Check in on Grandpa</Button>}
+          </div>
+          <div className="grid items-center gap-4 px-5 py-7 sm:grid-cols-2 sm:gap-6 sm:px-8 md:py-9 lg:grid-cols-[1.1fr_0.9fr_1.2fr]">
+            <div>
+              <p className="mb-3 text-sm font-medium text-penny-cream/90">{todayLabel}</p>
+              <h1 className="max-w-xs text-4xl font-semibold leading-[1.03] tracking-tight sm:text-5xl lg:text-6xl">{signedIn ? 'Grandpa’s day' : 'Caretaker dashboard'}</h1>
+              {signedIn && <button onClick={() => setTab('today')} className="mt-5 inline-flex items-center gap-2 rounded-full border border-penny-cream/55 px-4 py-2 text-sm font-medium hover:bg-penny-cream/15 focus-visible:outline-2 focus-visible:outline-penny-cream"><Icon name="list" /> View today’s schedule</button>}
+            </div>
+            <div className="relative mx-auto grid aspect-square w-full max-w-40 place-items-center sm:max-w-48 lg:max-w-56">
+              <div aria-hidden="true" className="absolute inset-0 rounded-full border border-penny-cream/25 bg-penny-sage/25" />
+              <div aria-hidden="true" className="absolute inset-3 rounded-full border border-penny-cream/20" />
+              <img src="/brand/mascot.png" alt="" className="relative h-[85%] w-[85%] object-contain drop-shadow-xl" />
+            </div>
+            {signedIn && <dl className="grid grid-cols-2 gap-2.5 sm:col-span-2 sm:grid-cols-4 lg:col-span-1 lg:grid-cols-2">
+              <Stat label="Meds marked done" value={today ? medsDone : '—'} />
+              <Stat label="Calls today" value={today ? calls.length : '—'} />
+              <Stat label="Face cards" value={today ? results.length : '—'} />
+              <Stat label="Open alerts" value={today ? alerts.length : '—'} alert={alerts.length > 0} />
+            </dl>}
+          </div>
         </div>
       </header>
       {!signedIn ? <div className="mx-auto max-w-6xl px-6 py-6"><Card className="max-w-sm">
@@ -157,13 +183,11 @@ export default function CaretakerPage() {
         </form></CardContent>
       </Card></div> : <Tabs items={sections} value={tab} onChange={setTab}>
         {tab === 'today' && <div className="space-y-5">
-          <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
-            <Stat label="Meds marked done" value={doses.filter((dose) => dose.status === 'taken').length} />
-            <Stat label="Calls today" value={calls.length} />
-            <Stat label="Face cards" value={results.length} />
-            <Stat label="Mood" value={today?.mood ?? '—'} />
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 className="text-2xl font-semibold tracking-tight">Today’s overview</h2>
+            <Badge>Mood · {today?.mood ?? '—'}</Badge>
           </div>
-          <div className="grid gap-5 md:grid-cols-2">
+          <div className="grid items-start gap-5 md:grid-cols-[0.9fr_1.1fr]">
             <Card><CardHeader><CardTitle className="flex items-center gap-2"><Icon name="bell" />Alerts</CardTitle></CardHeader>
               <CardContent>{alerts.length ? <ul className="space-y-2">{alerts.map((alert, index) => <li className="rounded-lg border border-penny-pink bg-penny-blush px-3 py-2 text-sm" key={index}>{alert.message}</li>)}</ul> : <Empty>None yet.</Empty>}</CardContent>
             </Card>
@@ -182,17 +206,17 @@ export default function CaretakerPage() {
           </div>
         </div>}
         {tab === 'memory' && <Card>
-          <CardHeader><CardTitle className="flex items-center gap-2"><Icon name="brain" />Memory scores</CardTitle><Button disabled={busy} onClick={nudge}><Icon name="send" /> Run nudges</Button></CardHeader>
+          <CardHeader><CardTitle className="flex items-center gap-2"><Icon name="brain" />Who Grandpa remembers</CardTitle><Button disabled={busy} onClick={nudge}><Icon name="send" /> Send a nudge now</Button></CardHeader>
           <CardContent><div className="overflow-x-auto"><table className="w-full text-left text-sm">
-            <thead className="text-stone-500"><tr>{['Person', 'Half-life', 'Strength', 'Priority', 'Last call', 'Family sees'].map((title) => <th className="whitespace-nowrap px-2 py-2" key={title} scope="col">{title}</th>)}</tr></thead>
+            <thead className="text-stone-500"><tr>{['Person', 'Estimated strength', 'Last call', 'Family sees'].map((title) => <th className="whitespace-nowrap px-2 py-2" key={title} scope="col">{title}</th>)}</tr></thead>
             <tbody className="divide-y divide-[#e4d9c3]">{today?.scores.map((row, index) => <tr className={index === 0 ? 'bg-penny-blush/60' : ''} key={row.id}>
               <th scope="row" className="p-2 font-medium"><span className="flex items-center gap-2"><Avatar person={row} size={28} />{row.name}{index === 0 && row.priority > 0.5 && <Badge tone="low">Next to call</Badge>}</span></th>
-              <td className="p-2 tabular-nums">{row.half_life.toFixed(2)}</td><td className="p-2 tabular-nums">{row.strength.toFixed(2)}</td><td className="p-2 tabular-nums">{row.priority.toFixed(2)}</td>
+              <td className="p-2 tabular-nums">{Math.round(row.strength * 100)}%</td>
               <td className="p-2 tabular-nums">{row.days_since_call < 1 ? 'Today' : Math.round(row.days_since_call) + ' d ago'}</td>
               <td className="p-2"><Badge tone={row.label === 'Knows you well' ? 'good' : row.label === 'Could use a call' ? 'okay' : 'low'}>{row.label}</Badge></td>
             </tr>)}</tbody>
           </table></div>
-          <CardDescription className="mt-4">Strength = 2 raised to −days since exposure ÷ half-life. Priority = 0.6 × (1 − strength) + 0.4 × min(days since call ÷ 14, 1).</CardDescription></CardContent>
+          <CardDescription className="mt-4">Estimated strength reflects recent contact and face cards. Next to call also considers time since the last call.</CardDescription></CardContent>
         </Card>}
         {tab === 'calendar' && <div className="grid gap-5 lg:grid-cols-[1fr_320px]">
           <Card><CardHeader><CardTitle className="flex items-center gap-2"><Icon name="calendar" />Daily schedule</CardTitle></CardHeader>
@@ -221,8 +245,11 @@ export default function CaretakerPage() {
   )
 }
 
-function Stat({ label, value }: { label: string; value: string | number }) {
-  return <Card><CardContent className="pt-5"><p className="text-sm text-stone-600">{label}</p><p className="mt-1 text-3xl font-semibold tabular-nums">{value}</p></CardContent></Card>
+function Stat({ label, value, alert = false }: { label: string; value: string | number; alert?: boolean }) {
+  return <div className={'min-w-0 rounded-2xl border px-4 py-3 ' + (alert ? 'border-penny-pink bg-penny-blush text-penny-ink' : 'border-penny-cream/30 bg-penny-cream/10')}>
+    <dt className="text-sm font-medium">{label}</dt>
+    <dd className="mt-1 text-3xl font-semibold tabular-nums">{value}</dd>
+  </div>
 }
 
 function Empty({ children }: { children: string }) {

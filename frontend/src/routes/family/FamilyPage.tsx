@@ -25,7 +25,7 @@ export default function FamilyPage({ token }: { token: string }) {
 
   if (ready) return <Family token={token} />
   return (
-    <main className="min-h-screen p-6">
+    <main className="mx-auto min-h-screen max-w-xl space-y-4 bg-penny-beige px-4 py-6 font-caretaker text-penny-ink sm:px-8">
       <h1 className="text-3xl font-bold">Welcome to Penny</h1>
       <form className="mt-4 space-y-3" onSubmit={(e) => {
         e.preventDefault()
@@ -112,17 +112,20 @@ function Family({ token }: { token: string }) {
   }
 
   return (
-    <main className="min-h-screen p-6">
-      <h1 className="text-3xl font-bold">Family · {token}</h1>
+    <main className="mx-auto min-h-screen max-w-xl space-y-4 bg-penny-beige px-4 py-6 font-caretaker text-penny-ink sm:px-8">
+      <header className="flex items-center gap-4 rounded-3xl bg-penny-olive p-5 text-white">
+        <Avatar person={people.find((person) => person.id === token) ?? { id: token, name: token }} size={72} ring hideName />
+        <h1 className="text-3xl font-bold">Welcome, {people.find((person) => person.id === token)?.name ?? token}</h1>
+      </header>
       {error && <p className="text-red-800">{error}</p>}
       {nudge && <section className="mt-4 rounded-2xl bg-penny-butter p-4">
         <p className="text-xl font-semibold">Grandpa would love to hear from you</p>
         <p>Call between {nudge.window}, he’s free and alert then.</p>
         <p>{nudge.brief}</p>
       </section>}
-      <section className="mt-4 space-y-2">
+      <section className="space-y-3 rounded-3xl border border-[#d6c9ae] bg-penny-cream p-5">
         {callState === 'off' ? <p>Live calling isn't set up yet.</p>
-          : callState === 'idle' ? <button className="min-h-14 rounded-2xl bg-penny-blush px-6 text-xl font-semibold ring-2 ring-penny-outline" onClick={() => void callGrandpa()}>Call Grandpa</button>
+          : callState === 'idle' ? <button className="min-h-14 rounded-2xl bg-penny-olive px-6 text-xl font-semibold text-white" onClick={() => void callGrandpa()}>Call Grandpa</button>
           : callState === 'ringing' ? <>
             <p className="text-xl">{caller} is calling you</p>
             <div className="flex gap-3">
@@ -135,7 +138,7 @@ function Family({ token }: { token: string }) {
             <button className="min-h-14 rounded-2xl bg-white px-6 text-xl font-semibold ring-2 ring-penny-outline" onClick={hangUp}>Hang up</button>
           </>}
       </section>
-      {talked && <section className="mt-4 space-y-2">
+      {talked && <section className="space-y-3 rounded-3xl border border-[#d6c9ae] bg-penny-cream p-5">
         <h2 className="text-xl font-semibold">What did you talk about?</h2>
         <Recorder label="Record a recap" seconds={10}
           onDone={async (audio) => { await sendRecap(audio, '') }} />
@@ -145,16 +148,16 @@ function Family({ token }: { token: string }) {
         <button className={button} disabled={!typed.trim()} onClick={() => void sendTyped()}>Send</button>
         {saved && <p role="status">{saved}</p>}
       </section>}
-      <section className="mt-4 space-y-2">
+      <section className="space-y-3 rounded-3xl border border-[#d6c9ae] bg-penny-cream p-5">
         <h2 className="text-xl font-semibold">Your hello</h2>
         <p>Grandpa hears this before your call.</p>
         <Recorder label="Record a hello" seconds={5} onDone={async (audio) => { await uploadGreeting(audio) }} />
       </section>
       <h2 className="mt-4 text-xl font-semibold">Grandpa's circle</h2>
-      <ul className="mt-2 space-y-1">
-        {people.map((p) => <li className="flex items-center gap-3 py-1" key={p.id}>
+      <ul className="divide-y divide-[#e4d9c3] rounded-3xl border border-[#d6c9ae] bg-penny-cream px-4">
+        {people.map((p) => <li className="flex items-center gap-3 py-3" key={p.id}>
           <Avatar person={p} size={44} hideName />
-          <span>{p.name}, {p.relation}: {p.status_label}</span>
+          <div><strong>{p.name}</strong> · {p.relation}<p>{p.status_label}</p>{p.called_this_week && <p className="text-sm text-penny-olive">Called this week</p>}</div>
         </li>)}
       </ul>
     </main>

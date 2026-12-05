@@ -260,9 +260,9 @@ export default function TabletPage() {
             setReminders((current) => current.slice(1))
           })}>Done</button>
         </div> : card ? <div className="flex h-full flex-col items-center justify-center gap-6 sm:flex-row sm:gap-14">
-          <div className="rounded-full border-8 border-penny-pink bg-penny-cream p-3"><Avatar person={{ ...card, id: card.person_id }} size={220} hideName={stage === 'ask'} /></div>
+          <div className="rounded-full border-8 border-[#d6c9ae] bg-penny-cream p-3"><Avatar person={{ ...card, id: card.person_id }} size={220} hideName={stage !== 'reveal'} /></div>
           <div className="space-y-5">
-          <h1 className="text-5xl font-bold">{stage === 'ask' ? 'Who is this?' : `${card.name}, ${card.relation ?? 'your friend'}`}</h1>
+          <h1 className="text-5xl font-bold">{stage === 'ask' ? 'Who is this?' : stage === 'free' ? 'Say their name out loud.' : stage === 'cued' ? (card.relation ? `This is your ${card.relation}.` : 'Listen to their hello.') : `${card.name}, ${card.relation ?? 'your friend'}`}</h1>
           {stage === 'ask' && <VoiceClue key={card.person_id} personId={card.person_id} />}
           {stage === 'ask' ? <div className="flex flex-wrap justify-center gap-4">
             <button className={button} onClick={() => setStage('free')}>I know</button>
@@ -273,11 +273,11 @@ export default function TabletPage() {
             <button className={primary} onClick={() => { setCards(cards.slice(1)); setStage('ask'); if (cards.length === 1) setFinishedPictures(true) }}>{cards.length > 1 ? 'Next picture' : 'Back to Today'}</button>
           </> : <div className="flex justify-center gap-4">
             <button className={primary} disabled={busy} onClick={() => answer(stage)}>I got it</button>
-            <button className={button} disabled={busy} onClick={() => answer('miss')}>Not quite</button>
+            <button className={button} disabled={busy} onClick={() => answer('miss')}>Show me</button>
           </div>}
           </div>
         </div> : person ? <div className="flex h-full flex-col items-center justify-center gap-6 sm:flex-row sm:gap-14">
-          <div className="rounded-full border-8 border-penny-pink bg-penny-cream p-3"><Avatar person={person} size={220} /></div>
+          <div className="rounded-full border-8 border-[#d6c9ae] bg-penny-cream p-3"><Avatar person={person} size={220} /></div>
           <div className="space-y-4">
           <h1 className="text-5xl font-bold">{person.name === 'Grandpa' ? 'You' : person.name}</h1>
           <p>{person.relation}</p>
@@ -301,10 +301,10 @@ export default function TabletPage() {
               .slice(0, 3).map((p) => <button className={button + ' flex flex-col items-center gap-3'} key={p.id} onClick={() => answerRecall(p.id)}><Avatar person={p} />{p.name}</button>)}
             <button className={button} onClick={() => answerRecall(null)}>I don’t remember</button>
           </div>}
-        </div> : tab === 'My family' ? <div className="flex h-full flex-col items-center justify-evenly rounded-2xl border-8 border-penny-pink bg-penny-cream shadow-inner">
+        </div> : tab === 'My family' ? <div className="flex h-full flex-col items-center justify-evenly rounded-2xl border-8 border-[#d6c9ae] bg-penny-cream shadow-inner">
           {[people.filter((p) => p.id === 'grandpa'), people.filter((p) => p.parent_id === 'grandpa'), people.filter((p) => p.id !== 'grandpa' && p.parent_id !== 'grandpa')].map((generation, index) =>
             <div className="flex flex-wrap justify-center gap-5 sm:gap-16" key={index}>{generation.map((p) => <button className="flex flex-col items-center text-2xl font-bold" key={p.id} onClick={() => openPerson(p.id)}>
-              <div className="rounded-full border-4 border-penny-pink p-1"><Avatar person={p} size={76} /></div>
+              <div className="rounded-full border-4 border-penny-sage p-1"><Avatar person={p} size={76} /></div>
               {p.id === 'grandpa' ? 'You' : p.name}
               {p.relation && <span className="text-lg font-normal text-stone-700">{p.relation}</span>}
             </button>)}</div>)}
@@ -327,7 +327,7 @@ export default function TabletPage() {
             return <li className={'flex items-center gap-3 rounded-xl px-3 sm:gap-6 sm:px-6 ' + (current ? 'border-4 border-penny-olive bg-penny-cream' : past ? 'opacity-55' : '')} key={i.id}>
               <time className="w-24 shrink-0 text-lg tabular-nums sm:w-36 sm:text-2xl">{displayTime(i.time)}</time>
               <span className="flex-1 text-xl sm:text-3xl">{i.label}</span>
-              {done && <span className="text-lg font-bold text-penny-olive sm:text-2xl">Done</span>}
+              {done && <span className="text-lg font-bold text-penny-olive sm:text-2xl">✓ Done</span>}
               {i.type === 'facecards' && <button className="rounded-xl bg-penny-olive px-4 py-1 text-xl font-bold text-white sm:px-6 sm:py-2 sm:text-2xl" disabled={busy || finishedPictures} onClick={() => void act(openPictures)}>{finishedPictures ? 'Done' : 'Start'}</button>}
               {i.type === 'recall' && <button className="rounded-xl bg-penny-olive px-4 py-1 text-xl font-bold text-white sm:px-6 sm:py-2 sm:text-2xl" disabled={busy} onClick={() => void act(openRecall)}>Start</button>}
             </li>
