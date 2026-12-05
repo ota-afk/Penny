@@ -5,7 +5,7 @@ POST /api/demo/reset calls reset(), which turns the seed's relative times ("12 d
 """
 import json
 import os
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -90,6 +90,31 @@ def scores(now: datetime | None = None) -> list[dict]:
                     "strength": round(s, 2), "priority": round(priority(s, dc), 2),
                     "days_since_call": round(dc, 1), "label": family_label(s)})
     return sorted(out, key=lambda r: -r["priority"])
+
+
+def history(days: int, now: datetime | None = None) -> dict:
+    """Tier 2 item 2: each family member's strength at the end of each of the last `days` days. Caretaker only.
+
+    Replayed from the event log (no snapshots), so live face cards and calls move the chart.
+    The last point is `now`; None = no call, visit or face card yet at that moment.
+    """
+    now = now or datetime.now(tz())
+    family = [p for p in STATE["people"] if p["role"] == "family"]
+    cutoffs = [datetime.combine(now.date() - timedelta(days=back), time.max, tzinfo=tz())
+               for back in range(days - 1, 0, -1)] + [now]
+    points = []
+    for cut in cutoffs:
+        point = {"date": cut.date().isoformat()}
+        for p in family:
+            cards = [f for f in STATE["facecards"] if f["person_id"] == p["id"] and f["at"] <= cut]
+            h = p["half_life_start"]
+            for f in cards:  # the same replay as reset(), oldest first
+                h = update_half_life(h, f["result"])
+            seen = [c["at"] for c in STATE["calls"] if c["person_id"] == p["id"] and c["at"] <= cut]
+            seen += [f["at"] for f in cards]
+            point[p["name"]] = round(strength(h, days_between(max(seen), cut)), 3) if seen else None
+        points.append(point)
+    return {"people": [{"name": p["name"], "color": p.get("color")} for p in family], "points": points}
 
 
 def person(pid: str) -> dict | None:

@@ -1,10 +1,10 @@
 // Mock answers built from backend/app/data/seed.json, so the mock and the backend tell the same story.
 // Numbers come from seed.demo_state (the plan's table); nothing here is invented.
 import seed from '../../../backend/app/data/seed.json'
-import type { CircleRow, Contact, FaceCard, Me, Med, NotepadEntry, Nudge, PersonPage, ScheduleItem, ScoreRow, TreePerson } from './api'
+import type { CircleRow, Contact, FaceCard, History, Me, Med, NotepadEntry, Nudge, PersonPage, ScheduleItem, ScoreRow, TreePerson } from './api'
 
 type When = { days_ago?: number; today_at?: string } | null
-type SeedPerson = (typeof seed.people)[number] & { memory_line?: string; pin?: string; greeting_url?: string | null }
+type SeedPerson = (typeof seed.people)[number] & { memory_line?: string; pin?: string; greeting_url?: string | null; color?: string }
 
 const people = seed.people as SeedPerson[]
 type Row = { half_life: number; strength: number; priority: number; label: string }
@@ -60,6 +60,25 @@ export const scores = (): ScoreRow[] =>
   Object.entries(state)
     .map(([id, { half_life, strength, priority, label }]) => ({ id, name: find(id).name, role: find(id).role, half_life, strength, priority, label, days_since_call: lastCallDays(id) }))
     .sort((a, b) => b.priority - a.priority)
+
+// GET /api/caretaker/history right after demo reset at 3 pm, oldest day first. Copied, not computed: the
+// formulas live only in penny_score.py. Regenerate with store.history(14, now) if seed.json's history changes.
+const HISTORY: Record<string, (number | null)[]> = {
+  Sam: [0.386, 0.771, 0.386, 0.771, 0.878, 0.878, 0.621, 0.878, 0.937, 0.937, 0.788, 0.937, 0.968, 0.983],
+  Maya: [null, 0.688, 0.254, 0.094, 0.829, 0.504, 0.306, 0.186, 0.856, 0.565, 0.373, 0.878, 0.621, 0.5],
+  Theo: [0.907, 0.907, 0.699, 0.952, 0.836, 0.734, 0.907, 0.699, 0.539, 0.416, 0.823, 0.489, 0.291, 0.21],
+}
+export const history = (days: number): History => {
+  const n = Math.min(days, 14)
+  const family = people.filter((p) => p.role === 'family')
+  return {
+    people: family.map((p) => ({ name: p.name, color: p.color ?? null })),
+    points: Array.from({ length: n }, (_, i) => ({
+      date: new Date(Date.now() - (n - 1 - i) * 86_400_000).toLocaleDateString('en-CA'),  // en-CA = YYYY-MM-DD
+      ...Object.fromEntries(family.map((p) => [p.name, HISTORY[p.name][14 - n + i]])),
+    })),
+  }
+}
 
 export const meds = (): Med[] => seed.meds.map(({ id, short_name, dose_text, times, active }) => ({ id, short_name, dose_text, times, active }))
 

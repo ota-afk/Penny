@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import {
-  addMed, addScheduleItem, demoReset, caretakerToday, contacts, editMed, meds, removeScheduleItem, runNudges, schedule,
-  searchMeds, stopMed, type Contact, type DrugMatch, type Med, type ScheduleItem, type ScoreRow,
+  addMed, addScheduleItem, demoReset, caretakerToday, contacts, editMed, history, meds, removeScheduleItem, runNudges, schedule,
+  searchMeds, stopMed, type Contact, type DrugMatch, type History, type Med, type ScheduleItem, type ScoreRow,
 } from '../../lib/api'
+import { CartesianGrid, Legend, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { call, register } from '../../lib/penny-call.js'
 import Recorder from '../family/Recorder'
 import PennyBird from '../tablet/PennyBird'
@@ -29,6 +30,7 @@ export default function CaretakerPage() {
   const [items, setItems] = useState<ScheduleItem[]>([])
   const [medications, setMedications] = useState<Med[]>([])
   const [people, setPeople] = useState<Contact[]>([])
+  const [trend, setTrend] = useState<History>()
   const [signedIn, setSignedIn] = useState(mock)
   const [identity, setIdentity] = useState('lena')
   const { notify: setStatus, stack } = useToasts()
@@ -39,8 +41,9 @@ export default function CaretakerPage() {
   }).format(new Date()))
 
   const load = useCallback(async () => {
-    const [overview, plan, list, directory] = await Promise.all([caretakerToday(), schedule(), meds(), contacts()])
+    const [overview, plan, list, directory, strength] = await Promise.all([caretakerToday(), schedule(), meds(), contacts(), history(14)])
     setToday(overview)
+    setTrend(strength)
     setItems(plan.items)
     setMedications(list)
     setPeople(directory.people)
@@ -231,7 +234,9 @@ export default function CaretakerPage() {
             </Card>
           </div>
         </div>}
-        {tab === 'memory' && <Card>
+        {tab === 'memory' && <div className="space-y-5"><StrengthChart data={trend}
+          next={today?.scores[0] && today.scores[0].priority > 0.5 ? today.scores[0].name : undefined} />
+        <Card>
           <CardHeader><CardTitle className="flex items-center gap-2"><Icon name="brain" />Who Grandpa remembers</CardTitle><Button disabled={busy} onClick={nudge}><Icon name="send" /> Send a nudge now</Button></CardHeader>
           <CardContent><div className="overflow-x-auto"><table className="w-full text-left text-sm">
             <thead className="text-stone-500"><tr>{['Person', 'Half-life', 'Strength', 'Priority', 'Last call', 'Family sees'].map((title) => <th className="whitespace-nowrap px-2 py-2" key={title} scope="col">{title}</th>)}</tr></thead>
@@ -255,7 +260,7 @@ export default function CaretakerPage() {
             <h3 className="mt-4 font-semibold">Nudge status</h3>
             {today?.nudges?.length ? <ul>{today.nudges.map(n => <li key={n.person_id}>{people.find(p => p.id === n.person_id)?.name} · {n.status} · {n.window}</li>)}</ul> : <p>No nudges yet.</p>}
           </CardContent>
-        </Card>}
+        </Card></div>}
         {tab === 'calendar' && <div className="grid gap-5 lg:grid-cols-[1fr_320px]">
           <Card><CardHeader><CardTitle className="flex items-center gap-2"><Icon name="calendar" />Daily schedule</CardTitle></CardHeader>
             <CardContent><ul className="divide-y divide-[#e4d9c3] text-sm">{scheduleRows}</ul></CardContent></Card>
@@ -386,6 +391,41 @@ function MedsTab({ medications, busy, act, reload }: {
       </CardContent>
     </Card>
   </div>
+}
+
+const percent = (value: number) => `${Math.round(value * 100)}%`
+const shortDate = (iso: string) => new Date(iso + 'T12:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
+const ink = { color: '#1F1A14' }  // recharts colors legend and tooltip text by line; mauve and pink are never text
+
+// Tier 2 item 2: strength per family member, replayed by the backend from calls and face cards.
+function StrengthChart({ data, next }: { data?: History; next?: string }) {
+  if (!data?.points.length) return null
+  const last = data.points[data.points.length - 1]
+  const lowest = data.people.flatMap((p) => typeof last[p.name] === 'number' ? [{ name: p.name, value: last[p.name] as number }] : [])
+    .sort((a, b) => a.value - b.value)[0]
+  return <Card>
+    <CardHeader><CardTitle className="flex items-center gap-2"><Icon name="activity" />Memory strength, last 2 weeks</CardTitle></CardHeader>
+    <CardContent className="pt-1">
+      <CardDescription>Chance Grandpa names each person without a hint. Calls and face cards push it back up.</CardDescription>
+      <div className="mt-2 h-48">
+        <ResponsiveContainer width="100%" height="100%">
+          <LineChart data={data.points} margin={{ top: 8, right: 12, bottom: 0, left: -12 }}>
+            <CartesianGrid stroke="#e4d9c3" vertical={false} />
+            <XAxis dataKey="date" tickFormatter={shortDate} interval={1} tick={{ fill: '#57534e', fontSize: 12 }} />
+            <YAxis domain={[0, 1]} ticks={[0, 0.4, 0.7, 1]} tickFormatter={percent} tick={{ fill: '#57534e', fontSize: 12 }} />
+            <ReferenceLine y={0.4} stroke="#FA9DA6" strokeWidth={2} strokeDasharray="6 4"
+              label={{ value: 'needs a call', fill: '#8A4F47', fontSize: 12, position: 'insideBottomRight' }} />
+            <Tooltip formatter={(value) => typeof value === 'number' ? percent(value) : '—'} labelFormatter={(label) => shortDate(String(label))}
+              itemStyle={ink} contentStyle={{ background: '#FBF3E4', border: '1px solid #d6c9ae', borderRadius: 12 }} />
+            <Legend iconType="circle" formatter={(name) => <span style={ink}>{name}</span>} />
+            {data.people.map((p) => <Line key={p.name} dataKey={p.name} stroke={p.color ?? '#826e5b'} type="linear" dot={false}
+              animationDuration={600} strokeWidth={p.name === next ? 3 : 2} connectNulls />)}
+          </LineChart>
+        </ResponsiveContainer>
+      </div>
+      {lowest && <p className="sr-only">{lowest.name} is lowest at {percent(lowest.value)}.</p>}
+    </CardContent>
+  </Card>
 }
 
 function Stat({ label, value, alert = false }: { label: string; value: string | number; alert?: boolean }) {

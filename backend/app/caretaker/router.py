@@ -43,6 +43,11 @@ def caretaker_today():
         "mood": store.STATE.get("mood")}
 
 
+@private.get("/api/caretaker/history")
+def caretaker_history(days: int = Query(14, ge=1, le=60)):
+    return store.history(days)
+
+
 @private.get("/api/schedule")
 def schedule():
     return {"items": store.schedule_items()}

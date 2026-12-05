@@ -34,6 +34,7 @@ Auth (P): each person has a personal link token (`/family/<token>`, `/caretaker`
 | POST | `/api/facecards/voice` (Tier 2) | tablet | tablet | multipart `audio` (≤ 5 s), `person_id` (P) | `{matched: bool}` (P); matched counts as `free` |
 | POST | `/api/nudges/run` | caretaker dashboard | caretaker PIN | — | `{nudged: <seed id> \| null}` (P) |
 | GET | `/api/caretaker/today` (P) | caretaker | caretaker PIN | — | `{doses, calls, facecards, mood, scores: [{id, name, half_life, strength, priority, label, days_since_call}], alerts}` |
+| GET | `/api/caretaker/history` (P, Tier 2) | caretaker | caretaker PIN | `?days=14` (1–60) | `{people: [{name, color}], points: [{date, <name>: strength 0–1 \| null}]}`; family only, oldest day first, replayed from calls and face cards |
 | GET/POST/DELETE | `/api/schedule` (P) | caretaker | caretaker PIN | `{time, label, type, reminder_audio_url?}` | `{items}` |
 | GET | `/api/contacts` (P) | caretaker | caretaker PIN | — | `{people: [{id, name, relation, role, approved}]}`; PINs set with `PATCH /api/contacts/{id}` (P) |
 | GET | `/api/meds` | caretaker | caretaker PIN | — | `[{id, short_name, dose_text, times, photo_url, active}]` |

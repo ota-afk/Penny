@@ -30,6 +30,8 @@ export interface ScoreRow {
   id: string; name: string; role: string; half_life: number; strength: number
   priority: number; days_since_call: number; label: string
 }
+// Caretaker only (Tier 2 item 2): strength 0–1 per family member per day, keyed by name; null = not seen yet that day.
+export interface History { people: { name: string; color: string | null }[]; points: Record<string, string | number | null>[] }
 export interface Med {
   id: string; short_name: string; dose_text: string; times: string[]; active: boolean
   refill_days?: number | null; pharmacy?: Pharmacy | null
@@ -105,6 +107,7 @@ export const faceCardVoice = (audio: Blob, personId: string) => call<{ matched: 
 // Caretaker (Coder B; meds in full: Coder A)
 export const runNudges = () => call<{ nudged: string | null }>('POST', '/api/nudges/run', null, () => ({ nudged: 'theo' }))
 export const caretakerToday = () => call<{ scores: ScoreRow[] }>('GET', '/api/caretaker/today', null, () => ({ scores: mock.scores() }))
+export const history = (days = 14) => call<History>('GET', `/api/caretaker/history?days=${days}`, null, () => mock.history(days))
 export const schedule = () => call<{ items: ScheduleItem[] }>('GET', '/api/schedule', null, () => ({ items: mock.schedule() }))
 export const addScheduleItem = (item: Omit<ScheduleItem, 'id'>) => call('POST', '/api/schedule', item, () => ok)
 export const removeScheduleItem = (id: number) => call('DELETE', `/api/schedule/${id}`, null, () => ok)
