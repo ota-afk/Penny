@@ -105,7 +105,8 @@ export const faceCardResult = (personId: string, result: FaceResult) => call('PO
 export const faceCardVoice = (audio: Blob, personId: string) => call<{ matched: boolean }>('POST', '/api/facecards/voice', audioForm(audio, { person_id: personId }), () => ({ matched: false }))
 
 // Caretaker (Coder B; meds in full: Coder A)
-export const runNudges = () => call<{ nudged: string | null }>('POST', '/api/nudges/run', null, () => ({ nudged: 'theo' }))
+// reason: why nobody was nudged (caretaker only), e.g. "Theo is skipped until Wed 4:01 PM after two ignored nudges."
+export const runNudges = () => call<{ nudged: string | null; reason?: string }>('POST', '/api/nudges/run', null, () => ({ nudged: 'theo' }))
 export const caretakerToday = () => call<{ scores: ScoreRow[] }>('GET', '/api/caretaker/today', null, () => ({ scores: mock.scores() }))
 export const history = (days = 14) => call<History>('GET', `/api/caretaker/history?days=${days}`, null, () => mock.history(days))
 export const schedule = () => call<{ items: ScheduleItem[] }>('GET', '/api/schedule', null, () => ({ items: mock.schedule() }))

@@ -18,7 +18,8 @@ type Today = {
   facecards?: { person_id: string; result: string }[]
   doses?: { schedule_item_id: number; label: string; status: string }[]
   topics?: { person_id: string; topic: string }[]
-  nudges?: { person_id: string; status: string; window: string }[]
+  // ignored_in_a_row and skipped_until: caretaker only (Tier 2 item 4); family and tablet never see them.
+  nudges?: { person_id: string; status: string; window: string; ignored_in_a_row?: number; skipped_until?: string | null }[]
   mood?: string | null
 }
 
@@ -124,7 +125,7 @@ export default function CaretakerPage() {
   const nudge = () => void act(async () => {
     const result = await runNudges()
     const person = people.find((entry) => entry.id === result.nudged)
-    setStatus(result.nudged ? 'Nudge prepared for ' + (person?.name ?? result.nudged) + '.' : 'No nudge is due.')
+    setStatus(result.nudged ? 'Nudge prepared for ' + (person?.name ?? result.nudged) + '.' : result.reason ?? 'No nudge is due.')
   })
   async function remindNow(id: number) {
     const response = await fetch('/api/tablet/remind/' + id, { method: 'POST' })
@@ -258,7 +259,10 @@ export default function CaretakerPage() {
             <h3 className="mt-5 font-semibold">Recent topics</h3>
             {today?.topics?.length ? <ul>{today.topics.map((entry, i) => <li key={i}>{people.find(p => p.id === entry.person_id)?.name} · {entry.topic}</li>)}</ul> : <p>No topics yet.</p>}
             <h3 className="mt-4 font-semibold">Nudge status</h3>
-            {today?.nudges?.length ? <ul>{today.nudges.map(n => <li key={n.person_id}>{people.find(p => p.id === n.person_id)?.name} · {n.status} · {n.window}</li>)}</ul> : <p>No nudges yet.</p>}
+            {today?.nudges?.length ? <ul className="space-y-1">{today.nudges.map(n => { const name = people.find(p => p.id === n.person_id)?.name ?? n.person_id
+              return <li key={n.person_id} className="flex flex-wrap items-center gap-2">{name} · {n.status} · {n.window}
+                {n.skipped_until ? <Badge tone="low">{name} · skipped until {new Date(n.skipped_until).toLocaleDateString('en-US', { weekday: 'short' })}</Badge>
+                  : n.ignored_in_a_row ? <Badge tone="okay">{name} · ignored {n.ignored_in_a_row} in a row</Badge> : null}</li> })}</ul> : <p>No nudges yet.</p>}
           </CardContent>
         </Card></div>}
         {tab === 'calendar' && <div className="grid gap-5 lg:grid-cols-[1fr_320px]">

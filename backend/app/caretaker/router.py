@@ -38,7 +38,11 @@ def caretaker_today():
         "facecards": [c for c in store.STATE["facecards"] if c["at"].date() == now.date()],
         "doses": [d for d in store.STATE["dose_reports"].values() if d["date"] == now.date().isoformat()],
         "topics": store.STATE["topics"][:6],
-        "nudges": [{"person_id": pid, "status": n["status"], "window": n["window"]}
+        # Tier 2 item 4: streak and skip are caretaker only, never in /api/family/* or /api/tablet/*.
+        "nudges": [{"person_id": pid, "status": n["status"], "window": n["window"],
+                    "ignored_in_a_row": store.ignored_in_a_row(pid),
+                    "skipped_until": until.isoformat() if (until := store.STATE["skipped_until"].get(pid)) and until > now
+                    else None}
                    for pid, n in store.STATE.get("nudges", {}).items()],
         "mood": store.STATE.get("mood")}
 

@@ -116,9 +116,9 @@ async def poll_nudges() -> None:
                 existing = store.STATE.setdefault("nudges", {}).get(row["person_id"])
                 if existing and existing["at"] >= at:
                     continue
-                store.STATE.setdefault("nudges", {})[row["person_id"]] = {
-                    **payload, "at": at, "status": "pending", "window_end": end, "warehouse_id": row["id"]
-                }
+                nudge = {**payload, "at": at, "status": "pending", "window_end": end, "warehouse_id": row["id"]}
+                store.STATE.setdefault("nudges", {})[row["person_id"]] = nudge
+                store.log_nudge(row["person_id"], nudge, at)
                 if end > datetime.now(store.tz()):
                     broadcast("nudge", payload)
         except Exception:
@@ -162,10 +162,16 @@ def expire_nudges(now: datetime) -> None:
                      and nudge["at"] <= call["at"] <= nudge["window_end"]
                      for call in store.STATE["calls"])
         nudge["status"] = "called" if called else "ignored"
+        store.log_nudge(person_id, nudge, now)
         queue_databricks("nudge", {
             "person_id": person_id, "status": nudge["status"],
             "window_end": nudge["window_end"].isoformat(), "warehouse_id": nudge.get("warehouse_id"),
         })
+        # Tier 2 item 4: two ignored in a row -> skip this person for exactly 3 days; the runner nudges the next.
+        if nudge["status"] == "ignored" and store.ignored_in_a_row(person_id) >= 2:
+            until = now + timedelta(days=3)
+            store.STATE["skipped_until"][person_id] = until
+            queue_databricks("nudge", {"person_id": person_id, "status": "skipped", "until": until.isoformat()})
 
 
 async def reminders() -> None:

@@ -24,14 +24,20 @@ async def nudges_run():
     # Today's next free slot; after the last one ends, offer the first one again (tomorrow).
     slot = next((item for item in free if item["end"] > now.strftime("%H:%M")), free[0] if free else None)
     if not slot:
-        return {"nudged": None}
+        return {"nudged": None, "reason": "The schedule has no free slot."}
     nudges = store.STATE.setdefault("nudges", {})
+    skipped = store.STATE["skipped_until"]
     recent = now - timedelta(hours=24)
+    held = []  # people above the line who can't be nudged now, for the caretaker's reason
     for row in store.scores(now):
         pid = row["id"]
         if row["role"] != "family" or row["priority"] <= 0.5:
             continue
+        if pid in skipped and skipped[pid] > now:
+            held.append(f"{row['name']} is skipped until {skipped[pid]:%a %-I:%M %p} after two ignored nudges")
+            continue
         if pid in nudges and nudges[pid]["at"] >= recent:
+            held.append(f"{row['name']} was nudged in the last 24 hours")
             continue
         # The latest recap's brief (seed: "Ask about his watch"; after Theo's recap: fishing).
         brief = store.STATE.get("next_brief", {}).get("text") or "Ask about a favorite memory"
@@ -42,6 +48,7 @@ async def nudges_run():
         window = store.nudge_window(f"{slot['time']}–{slot['end']}", now, window_end)
         payload = {"person_id": pid, "window": window, "brief": brief}
         nudges[pid] = {**payload, "at": now, "status": "pending", "window_end": window_end}
+        store.log_nudge(pid, nudges[pid], now)
         broadcast("nudge", payload)
         return {"nudged": pid}
-    return {"nudged": None}
+    return {"nudged": None, "reason": "; ".join(held) + "." if held else "Nobody is above the 0.5 nudge line."}

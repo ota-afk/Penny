@@ -65,6 +65,7 @@ def reset(now: datetime | None = None) -> dict:
                  screened_calls=[{**c, "at": when(c["at"], now).isoformat()} for c in seed["screened_calls"]],
                  schedule=[{"id": i, **item} for i, item in enumerate(seed["schedule"])],
                  next_schedule_id=len(seed["schedule"]), dose_reports={}, alerts=[], recall_results=[],
+                 nudge_log=[], skipped_until={}, handoffs=[],  # Tier 2 items 4 and 7
                  # The notepad shows today's calls; visits aren't calls (gap 4 adds them in Tier 2).
                  calls_today=[c for c in calls if c["at"] >= today and c["channel"] != "visit"],
                  topics=[{"person_id": c["person_id"], "topic": c["topic"], "at": c["at"]}
@@ -138,6 +139,25 @@ def nudge_window(hours: str, created_at: datetime, end: datetime) -> str:
     return hours
 
 
+def log_nudge(person_id: str, nudge: dict, at: datetime) -> None:
+    """Tier 2 item 4: every nudge, when it is created and when its status changes."""
+    STATE["nudge_log"].append({"person_id": person_id, "status": nudge["status"], "at": at,
+                               "window_end": nudge["window_end"]})
+
+
+def ignored_in_a_row(pid: str) -> int:
+    """Latest nudges that ended "ignored", back to a "called" one or a call or visit. Caretaker only."""
+    last_call = (person(pid) or {}).get("last_call_at")
+    count = 0
+    for row in reversed(STATE["nudge_log"]):
+        if row["person_id"] != pid or row["status"] == "pending":  # an open nudge hasn't been ignored yet
+            continue
+        if row["status"] != "ignored" or (last_call and last_call >= row["window_end"]):
+            break
+        count += 1
+    return count
+
+
 def record_facecard(person_data: dict, result: str) -> None:
     now = datetime.now(tz())
     person_data["half_life"] = update_half_life(person_data["half_life"], result)
@@ -159,6 +179,7 @@ def record_call(record: dict) -> bool:
     at = record["at"]
     visit = record["channel"] == "visit"
     STATE["calls"].append(record.copy())
+    STATE["skipped_until"].pop(record["person_id"], None)  # they got in touch, so nudge them again
     if not visit and at.astimezone(tz()).date() == datetime.now(tz()).date():
         STATE["calls_today"].append(record.copy())
         STATE["calls_today"].sort(key=lambda call: call["at"])

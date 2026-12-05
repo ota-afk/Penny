@@ -34,6 +34,8 @@ Auth (P): each person has a personal link token (`/family/<token>`, `/caretaker`
 | POST | `/api/facecards/voice` (Tier 2) | tablet | tablet | multipart `audio` (≤ 5 s), `person_id` (P) | `{matched: bool}` (P); matched counts as `free` |
 | POST | `/api/nudges/run` | caretaker dashboard | caretaker PIN | — | `{nudged: <seed id> \| null}` (P) |
 | GET | `/api/caretaker/today` (P) | caretaker | caretaker PIN | — | `{doses, calls, facecards, mood, scores: [{id, name, half_life, strength, priority, label, days_since_call}], alerts}` |
+| POST | `/api/nudges/run`, added field (P, Tier 2) | caretaker dashboard | caretaker PIN | — | adds `reason` (string) when `nudged` is `null`; skips anyone with two ignored nudges in a row for 3 days |
+| GET | `/api/caretaker/today`, added fields (P, Tier 2) | caretaker | caretaker PIN | — | each `nudges[]` row adds `ignored_in_a_row` (number) and `skipped_until` (ISO or `null`); caretaker only, never on family or tablet |
 | GET | `/api/caretaker/history` (P, Tier 2) | caretaker | caretaker PIN | `?days=14` (1–60) | `{people: [{name, color}], points: [{date, <name>: strength 0–1 \| null}]}`; family only, oldest day first, replayed from calls and face cards |
 | GET/POST/DELETE | `/api/schedule` (P) | caretaker | caretaker PIN | `{time, label, type, reminder_audio_url?}` | `{items}` |
 | GET | `/api/contacts` (P) | caretaker | caretaker PIN | — | `{people: [{id, name, relation, role, approved}]}`; PINs set with `PATCH /api/contacts/{id}` (P) |
