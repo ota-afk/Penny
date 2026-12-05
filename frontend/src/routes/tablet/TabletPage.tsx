@@ -184,9 +184,9 @@ export default function TabletPage() {
     if (intro) return
     setToken('tablet')
     if (import.meta.env.VITE_USE_MOCK === 'true') {
-      void onScoreUpdated()
+      const initial = window.setTimeout(() => void onScoreUpdated(), 0)
       const timer = window.setInterval(() => setNow(new Date()), 30_000)
-      return () => window.clearInterval(timer)
+      return () => { window.clearTimeout(initial); window.clearInterval(timer) }
     }
     const feed = new EventSource('/api/events?token=tablet')
     const refresh = () => { void onScoreUpdated() }

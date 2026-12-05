@@ -11,6 +11,6 @@ export default defineConfig({
     // mock.ts imports backend/app/data/seed.json, which sits outside frontend/.
     fs: { allow: ['..'] },
     // In dev, the backend runs on :8000; send API calls there.
-    proxy: { '/api': 'http://localhost:8000', '/twilio': 'http://localhost:8000' },
+    proxy: { '/api': 'http://localhost:8000', '/twilio': 'http://localhost:8000', '/uploads': 'http://localhost:8000' },
   },
 })
