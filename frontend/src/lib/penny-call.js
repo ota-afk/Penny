@@ -25,6 +25,9 @@ const emit = (name) => window.dispatchEvent(new Event(`penny-call:${name}`))
 // Remember the call and turn its SDK events into our two window events.
 function track(c) {
   active = c
+  c.on('volume', (_input, output) => {
+    if (active === c) window.dispatchEvent(new CustomEvent('penny-call:voice', { detail: output > 0.05 }))
+  })
   c.on('accept', () => emit('accepted'))
   // disconnect = the other side hung up; cancel = the caller gave up before we answered.
   const end = () => { if (active === c) { active = null; emit('ended') } }
@@ -113,4 +116,8 @@ export function hangUp() {
   if (c.status() === 'pending') c.reject()
   else c.disconnect()
   emit('ended')
+}
+
+export function setCallMuted(muted) {
+  active?.mute(muted)
 }

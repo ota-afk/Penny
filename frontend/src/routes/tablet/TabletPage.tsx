@@ -1,3 +1,4 @@
+import './tablet-home.css'
 import { useEffect, useEffectEvent, useState } from 'react'
 import {
   alertHelp, faceCardVoice, setToken, notepad, personPage, tree,
@@ -147,6 +148,7 @@ export default function TabletPage() {
       } else if (tab === 'My family') {
         setPeople((await tree()).people)
       } else {
+        setEntries((await notepad()).entries)
         await refreshSchedule()
       }
     } catch { setFeedback('Couldn’t refresh this screen.') }
@@ -225,7 +227,7 @@ export default function TabletPage() {
     void act(async () => {
       if (next === 'Calls today') setEntries((await notepad()).entries)
       if (next === 'My family') setPeople((await tree()).people)
-      if (next === 'Today') await refreshSchedule()
+      if (next === 'Today') { await refreshSchedule(); setEntries((await notepad()).entries) }
       setPerson(null)
       setCards([])
       setRecalling(false)
@@ -334,8 +336,9 @@ export default function TabletPage() {
               setFeedback('Live calling is unavailable.')
               return
             }
-            await call(person.id)
-            setFeedback('Calling ' + person.name + '…')
+            window.dispatchEvent(new CustomEvent('tablet:outgoing', { detail: person }))
+            try { await call(person.id) }
+            catch (error) { window.dispatchEvent(new Event('penny-call:ended')); throw error }
           })}>Call {person.name}</button>}
           {person.topics.length > 0 && <p>Things you talk about · {person.topics.join(', ')}</p>}
           <button className={button} onClick={() => setPerson(null)}>{tab === 'My family' ? 'Back to family' : 'Back to calls'}</button>
@@ -352,13 +355,16 @@ export default function TabletPage() {
               .slice(0, 3).map((p) => <button className={button + ' flex flex-col items-center gap-3'} key={p.id} onClick={() => answerRecall(p.id)}><Avatar person={p} />{p.name}</button>)}
             <button className={button} onClick={() => answerRecall(null)}>I don’t remember</button>
           </div>}
-        </div> : tab === 'My family' ? <div className="flex h-full flex-col items-center justify-evenly rounded-2xl border-8 border-[#d6c9ae] bg-penny-cream shadow-inner">
-          {[people.filter((p) => p.id === 'grandpa'), people.filter((p) => p.parent_id === 'grandpa'), people.filter((p) => p.id !== 'grandpa' && p.parent_id !== 'grandpa')].map((generation, index) =>
-            <div className="flex flex-wrap justify-center gap-5 sm:gap-16" key={index}>{generation.map((p) => <button className="flex flex-col items-center text-2xl font-bold" key={p.id} onClick={() => openPerson(p.id)}>
-              <div className="rounded-full border-4 border-penny-sage p-1"><Avatar person={p} size={76} /></div>
-              {p.id === 'grandpa' ? 'You' : p.name}
-              {p.relation && <span className="text-lg font-normal text-stone-700">{p.relation}</span>}
-            </button>)}</div>)}
+        </div> : tab === 'My family' ? <div className="family-garden">
+          <h1 className="font-hand text-4xl font-bold">My family tree</h1>
+          <div className="tree-canopy">
+            <PennyBird mood="sleepy" className="tree-bird w-16 sm:w-24" />
+            {people.filter(p => p.parent_id === 'grandpa').map(parent => <div className="tree-branch" key={parent.id}>
+              <div className="tree-leaves">{people.filter(p => p.parent_id === parent.id).map(p => <button key={p.id} onClick={() => openPerson(p.id)}><Avatar person={p} size={64} /><span>{p.name}</span></button>)}</div>
+              <button onClick={() => openPerson(parent.id)}><Avatar person={parent} size={72} /><span>{parent.name}</span></button>
+            </div>)}
+          </div>
+          <div className="tree-roots">{people.filter(p => !p.parent_id).map(p => <button key={p.id} onClick={() => openPerson(p.id)}><Avatar person={p} size={64} /><span>{p.id === 'grandpa' ? 'You' : p.name + ' · ' + p.relation}</span></button>)}</div>
         </div> : tab === 'Calls today' ? <div className="notepad flex h-full overflow-hidden rounded-2xl border border-stone-200 shadow-[0_2px_12px_rgba(0,0,0,0.08)]">
           <div className="notepad-margin ml-6 w-6 shrink-0 sm:ml-16 sm:w-16" aria-hidden="true" />
           <div className="flex-1 pr-4 pt-6 sm:pr-10">
@@ -369,8 +375,9 @@ export default function TabletPage() {
                 <span className="font-hand text-4xl leading-tight text-[#2f3a2d] sm:text-5xl">{entry.name} called at {entry.time}{entry.topic && <span className="block text-3xl text-stone-700 sm:text-4xl">You talked about {entry.topic}.</span>}</span>
               </button></li>)}</ul>}
           </div>
-        </div> : <div className="flex h-full flex-col">
-          <h1 className="mb-4 text-3xl font-bold sm:text-4xl">Your day</h1>
+        </div> : <div className="tablet-home">
+          <div className="tablet-welcome"><h1 className="font-hand text-4xl font-bold sm:text-5xl">Welcome, Grandpa</h1><PennyBird mood="wave" className="w-14 sm:w-20" /></div>
+          <section className="day-sheet"><h2 className="text-2xl font-bold">Your day</h2>
           <ul className="grid min-h-0 flex-1 grid-rows-9 gap-1.5">{data?.items.map((i) => {
             const done = data.done_item_ids.includes(i.id) || dismissed.includes(i.id)
             const current = data.current_item_id === i.id
@@ -382,7 +389,17 @@ export default function TabletPage() {
               {i.type === 'facecards' && <button className="rounded-xl bg-penny-olive px-4 py-1 text-xl font-bold text-white sm:px-6 sm:py-2 sm:text-2xl" disabled={busy || finishedPictures} onClick={() => void act(openPictures)}>{finishedPictures ? 'Done' : 'Start'}</button>}
               {i.type === 'recall' && <button className="rounded-xl bg-penny-olive px-4 py-1 text-xl font-bold text-white sm:px-6 sm:py-2 sm:text-2xl" disabled={busy || recallReply !== null} onClick={() => void act(openRecall)}>{recallReply ? 'Done' : 'Start'}</button>}
             </li>
-          })}</ul>
+          })}</ul></section>
+          <aside className="home-keepsakes">
+            <button className="notepad home-note" onClick={() => navigate('Calls today')}>
+              <strong className="block font-hand text-4xl">Who called today?</strong>
+              <span>{entries[0] ? entries[0].name + ' called at ' + entries[0].time : 'No calls yet today.'}</span>
+            </button>
+            <div className="home-shortcuts">
+              <button onClick={() => navigate('My family')}><PennyBird mood="idle" className="w-16 sm:w-24" /><strong>Call family</strong></button>
+              <button disabled={busy || finishedPictures} onClick={() => void act(openPictures)}><Avatar person={{ id: 'theo', name: 'Theo' }} size={64} hideName /><strong>{finishedPictures ? 'Pictures done' : 'Guess who?'}</strong></button>
+            </div>
+          </aside>
         </div>}
         </div>
       </section>

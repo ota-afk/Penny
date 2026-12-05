@@ -7,7 +7,7 @@ function Layer({ name, className = '' }: { name: string; className?: string }) {
   return <img className={'penny-bird-layer ' + className} src={`/bird/${name}.webp`} alt="" draggable={false} />
 }
 
-export default function PennyBird({ mood = 'idle', className = '' }: { mood?: Mood; className?: string }) {
+export default function PennyBird({ mood = 'idle', className = '', talking }: { mood?: Mood; className?: string; talking?: boolean }) {
   const [speaking, setSpeaking] = useState(false)
   useEffect(() => {
     if (mood !== 'talk') return
@@ -18,7 +18,7 @@ export default function PennyBird({ mood = 'idle', className = '' }: { mood?: Mo
 
   const happyEyes = mood === 'wave' || mood === 'happy' || mood === 'sleepy'
   return (
-    <div aria-hidden="true" className={'penny-bird ' + className} data-mood={mood} data-speaking={mood === 'talk' && speaking}>
+    <div aria-hidden="true" className={'penny-bird ' + className} data-mood={mood} data-speaking={mood === 'talk' && (talking ?? speaking)}>
       <div className="penny-bird-puppet">
         <div className="penny-bird-wing">
           {mood !== 'wave' && <Layer name="wing-down" className="penny-wing-down" />}

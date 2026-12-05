@@ -4,3 +4,5 @@ export function call(identity: string): Promise<void>
 export function onIncoming(handler: (caller: { identity: string }) => void): () => void
 export function answer(): void
 export function hangUp(): void
+
+export function setCallMuted(muted: boolean): void
