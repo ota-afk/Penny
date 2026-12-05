@@ -72,7 +72,7 @@ const ok = { ok: true }
 // Everyone
 export const health = () => call('GET', '/api/health', null, () => ok)
 export const demoReset = () => call('POST', '/api/demo/reset', null, () => ok)
-export const checkPin = (t: string, pin: string) => call<Me>('POST', '/api/auth/pin', { token: t, pin }, () => mock.me(t))
+export const checkPin = (t: string, pin: string) => call<Me>('POST', '/api/auth/pin', { token: t, pin }, () => mock.me(t, pin))
 export const twilioToken = () => call<{ token: string; identity: string }>('GET', '/api/twilio/token', null, () => { throw new Error('No Twilio in mock mode') })
 
 // Family phone (Coder A)

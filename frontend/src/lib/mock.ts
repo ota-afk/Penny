@@ -22,7 +22,11 @@ const find = (id: string) => {
 // Lena and Rosa aren't in the plan's table; they see Grandpa daily, so the mock calls them well known.
 const labelOf = (id: string) => state[id]?.label ?? 'Knows you well'
 
-export const me = (id: string): Me => ({ id, role: find(id).role, name: find(id).name })
+export const me = (id: string, pin: string): Me => {
+  const person = find(id)
+  if (!person.pin || person.pin !== pin) throw new Error('That PIN doesn’t match this link.')
+  return { id, role: person.role, name: person.name }
+}
 
 export const nudge = (): Nudge => ({ window: "Call between 3 and 4 pm, he's free and alert then", brief: seed.next_brief.text })
 
