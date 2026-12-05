@@ -1,0 +1,93 @@
+"""In-memory demo data, loaded from seed.json (Coder B, Tier 1 scaffold).
+
+POST /api/demo/reset calls reset(), which turns the seed's relative times ("12 days ago",
+"today at 10:15") into real timestamps. Saturday's data layer (Databricks / Lakebase) replaces this.
+"""
+import json
+import os
+from datetime import datetime, timedelta
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+from app.score.penny_score import family_label, priority, strength, update_half_life
+
+SEED_PATH = Path(__file__).resolve().parent / "seed.json"
+
+# The live state; reset() fills it. A plain dict is enough for one uvicorn process.
+STATE: dict = {}
+
+
+def tz() -> ZoneInfo:
+    # Read fresh each call so tests can monkeypatch TZ.
+    return ZoneInfo(os.getenv("TZ", "America/Los_Angeles"))
+
+
+def when(rel: dict | None, now: datetime) -> datetime | None:
+    """{"days_ago": 3} or {"today_at": "10:15"} -> a datetime. None = never happened."""
+    if rel is None:
+        return None
+    if "days_ago" in rel:
+        return now - timedelta(days=rel["days_ago"])
+    if "today_at" in rel:
+        hh, mm = (int(x) for x in rel["today_at"].split(":"))
+        return now.replace(hour=hh, minute=mm, second=0, microsecond=0)
+    raise ValueError(f"unknown time format in seed.json: {rel}")
+
+
+def reset(now: datetime | None = None) -> dict:
+    """Reload seed.json into STATE. `now` is only passed by tests, to pin the clock."""
+    now = now or datetime.now(tz())
+    seed = json.loads(SEED_PATH.read_text())
+    hist = seed["history"]
+    calls = sorted(({**c, "at": when(c["at"], now)} for c in hist["calls"]), key=lambda c: c["at"])
+    cards = sorted(({**f, "at": when(f["at"], now)} for f in hist["facecards"]), key=lambda f: f["at"])
+    people = []
+    for p in seed["people"]:
+        p = dict(p)
+        if p["role"] != "patient":
+            # Half-life today = the start value with every face card of the two weeks applied, oldest first.
+            p["half_life"] = p["half_life_start"]
+            mine = [f for f in cards if f["person_id"] == p["id"]]
+            for f in mine:
+                p["half_life"] = update_half_life(p["half_life"], f["result"])
+            # A visit counts like a call (docs/family.md, gap 4).
+            p["last_call_at"] = max((c["at"] for c in calls if c["person_id"] == p["id"]), default=None)
+            p["last_facecard_at"] = mine[-1]["at"] if mine else None
+            p["last_facecard_result"] = mine[-1]["result"] if mine else None
+            # Last exposure = the later of the last call and the last face card (docs/data-score.md).
+            seen = [t for t in (p["last_call_at"], p["last_facecard_at"]) if t]
+            p["last_exposure_at"] = max(seen) if seen else None
+        people.append(p)
+    today = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    STATE.clear()
+    STATE.update(seed, people=people, now=now, calls=calls, facecards=cards,
+                 # The notepad shows today's calls; visits aren't calls (gap 4 adds them in Tier 2).
+                 calls_today=[c for c in calls if c["at"] >= today and c["channel"] != "visit"],
+                 topics=[{"person_id": c["person_id"], "topic": c["topic"], "at": c["at"]}
+                         for c in reversed(calls) if c.get("topic")])
+    return STATE
+
+
+def days_between(earlier: datetime | None, later: datetime) -> float:
+    """Days from `earlier` to `later`. None (never) counts as a long time ago: 365 days."""
+    return 365.0 if earlier is None else (later - earlier).total_seconds() / 86400
+
+
+def scores(now: datetime | None = None) -> list[dict]:
+    """Half-life, strength, priority and label per person, highest priority first. Caretaker only."""
+    now = now or datetime.now(tz())
+    out = []
+    for p in STATE.get("people", []):
+        if p["role"] == "patient":
+            continue
+        s = strength(p["half_life"], days_between(p["last_exposure_at"], now))
+        dc = days_between(p["last_call_at"], now)
+        out.append({"id": p["id"], "name": p["name"], "role": p["role"], "half_life": round(p["half_life"], 2),
+                    "strength": round(s, 2), "priority": round(priority(s, dc), 2),
+                    "days_since_call": round(dc, 1), "label": family_label(s)})
+    return sorted(out, key=lambda r: -r["priority"])
+
+
+def person(pid: str) -> dict | None:
+    """One seed person by ID. None = no such person, so the caller answers 404."""
+    return next((p for p in STATE.get("people", []) if p["id"] == pid), None)

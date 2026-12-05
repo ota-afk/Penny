@@ -1,0 +1,71 @@
+{
+  "_about": "The demo story (docs/data-score.md). Times are relative to the moment /api/demo/reset runs: days_ago, or today_at (HH:MM, local time in TZ). Fields marked in _proposed are not in the plan: confirm at 9:45.",
+  "_proposed": ["pin values", "relation wording except Theo's", "memory_line except Theo's", "schedule types 'free', 'facecards', 'recall' (plan lists meal, med, walk, appointment, rest, quiet)", "med ids, dose_text, refill_days and pharmacy values", "screened call dates", "greeting_url paths", "Rosa's shift hours", "half_life_start values (half-life 14 days before demo time)", "the dates of the two weeks of calls and face cards", "Lena's daily presence and Rosa's shift logged as channel 'visit' (visits are Tier 2 in the plan)"],
+  "people": [
+    {"id": "grandpa", "name": "Grandpa", "role": "patient", "relation": null, "parent_id": null, "story": "Lives at home with his daughter Lena; early to middle Alzheimer's; loves his old watch and fishing"},
+    {"id": "lena", "name": "Lena", "role": "caretaker", "relation": "your daughter", "parent_id": "grandpa", "pin": "0000", "half_life_start": 30.0, "memory_line": "Lena, your daughter, lives with you.", "greeting_url": null},
+    {"id": "sam", "name": "Sam", "role": "family", "relation": "your son", "parent_id": "grandpa", "pin": "1111", "half_life_start": 1.0, "memory_line": "Sam, your son, calls you every couple of days.", "greeting_url": "/uploads/greetings/sam.webm"},
+    {"id": "maya", "name": "Maya", "role": "family", "relation": "your granddaughter", "parent_id": "lena", "pin": "2222", "half_life_start": 1.39, "memory_line": "Maya, your granddaughter, was in her school play.", "greeting_url": "/uploads/greetings/maya.webm"},
+    {"id": "theo", "name": "Theo", "role": "family", "relation": "your grandson", "parent_id": "sam", "pin": "3333", "half_life_start": 2.22, "memory_line": "Theo, your grandson, loves fishing with you.", "greeting_url": null},
+    {"id": "rosa", "name": "Rosa", "role": "caretaker", "relation": "your home aide", "parent_id": null, "pin": "4444", "half_life_start": 8.0, "memory_line": "Rosa, your home aide, helps you in the evenings.", "greeting_url": null, "tier": 2, "shift": {"start": "16:00", "end": "22:00"}}
+  ],
+  "demo_state": {
+    "_about": "Expected numbers at demo time (Overview p.14). tests/test_seed.py checks the seed reproduces them.",
+    "theo": {"half_life": 1.33, "strength": 0.21, "priority": 0.82, "label": "Needs a call soon", "nudged": true},
+    "maya": {"half_life": 2.0, "strength": 0.5, "priority": 0.44, "label": "Could use a call", "nudged": false},
+    "sam": {"half_life": 8.0, "strength": 0.98, "priority": 0.02, "label": "Knows you well", "nudged": false}
+  },
+  "next_brief": {"for": "theo", "text": "Ask about his watch"},
+  "schedule": [
+    {"time": "08:00", "label": "Breakfast and vitamin", "type": "med", "med_id": "vitamin"},
+    {"time": "10:00", "label": "Walk with Lena", "type": "walk"},
+    {"time": "12:30", "label": "Lunch", "type": "meal"},
+    {"time": "14:00", "label": "Blood pressure pill", "type": "med", "med_id": "bp"},
+    {"time": "15:00", "end": "16:00", "label": "Free and usually alert", "type": "free"},
+    {"time": "16:00", "label": "Face cards", "type": "facecards"},
+    {"time": "18:00", "label": "Dinner", "type": "meal"},
+    {"time": "19:00", "label": "Who called you today?", "type": "recall"},
+    {"time": "20:00", "label": "Donepezil", "type": "med", "med_id": "donepezil"}
+  ],
+  "meds": [
+    {"id": "vitamin", "short_name": "Vitamin", "dose_text": "1 tablet", "times": ["08:00"], "active": true, "refill_days": 20, "pharmacy": {"name": "Main Street Pharmacy", "phone": "555-0100"}},
+    {"id": "bp", "short_name": "Blood pressure pill", "dose_text": "1 tablet", "times": ["14:00"], "active": true, "refill_days": 9, "pharmacy": {"name": "Main Street Pharmacy", "phone": "555-0100"}},
+    {"id": "donepezil", "short_name": "Donepezil 10 mg", "dose_text": "1 tablet", "times": ["20:00"], "active": true, "refill_days": 4, "pharmacy": {"name": "Main Street Pharmacy", "phone": "555-0100"}}
+  ],
+  "screened_calls": [
+    {"at": {"days_ago": 6}, "category": "scam", "summary": "Gift card scam, blocked"},
+    {"at": {"days_ago": 2}, "category": "care team", "summary": "Message from the pharmacy"}
+  ],
+  "history": {
+    "_about": "Two weeks before demo time. The backend replays face cards from half_life_start with the score rule; last call and last exposure come from the latest call (or visit) and face card.",
+    "calls": [
+      {"person_id": "sam", "at": {"days_ago": 14}, "channel": "app"},
+      {"person_id": "sam", "at": {"days_ago": 12}, "channel": "app"},
+      {"person_id": "sam", "at": {"days_ago": 10}, "channel": "app"},
+      {"person_id": "sam", "at": {"days_ago": 8}, "channel": "app"},
+      {"person_id": "sam", "at": {"days_ago": 6}, "channel": "app"},
+      {"person_id": "sam", "at": {"days_ago": 4}, "channel": "app"},
+      {"person_id": "sam", "at": {"days_ago": 2}, "channel": "app"},
+      {"person_id": "sam", "at": {"today_at": "10:15"}, "channel": "app", "recap": "He told me about the watch his father gave him", "topic": "your watch"},
+      {"person_id": "maya", "at": {"days_ago": 12}, "channel": "app"},
+      {"person_id": "maya", "at": {"days_ago": 5}, "channel": "app", "topic": "her school play"},
+      {"person_id": "theo", "at": {"days_ago": 12}, "channel": "app"},
+      {"person_id": "lena", "at": {"today_at": "08:00"}, "channel": "visit"},
+      {"person_id": "rosa", "at": {"days_ago": 1}, "channel": "visit"}
+    ],
+    "facecards": [
+      {"person_id": "theo", "at": {"days_ago": 13}, "result": "cued"},
+      {"person_id": "maya", "at": {"days_ago": 12}, "result": "miss"},
+      {"person_id": "theo", "at": {"days_ago": 10}, "result": "free"},
+      {"person_id": "maya", "at": {"days_ago": 9}, "result": "free"},
+      {"person_id": "sam", "at": {"days_ago": 9}, "result": "free"},
+      {"person_id": "theo", "at": {"days_ago": 7}, "result": "miss"},
+      {"person_id": "maya", "at": {"days_ago": 5}, "result": "cued"},
+      {"person_id": "sam", "at": {"days_ago": 5}, "result": "free"},
+      {"person_id": "theo", "at": {"days_ago": 3}, "result": "miss"},
+      {"person_id": "maya", "at": {"days_ago": 2}, "result": "cued"},
+      {"person_id": "sam", "at": {"days_ago": 1}, "result": "free"}
+    ],
+    "doses": {"days": 14, "missed": [{"med_id": "donepezil", "on": "last Wednesday"}]}
+  }
+}
