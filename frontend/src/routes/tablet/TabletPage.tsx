@@ -5,6 +5,7 @@ import {
 } from '../../lib/api'
 import { call, register } from '../../lib/penny-call.js'
 import IncomingCall from './IncomingCall'
+import PennyBird from './PennyBird'
 
 const control = 'min-h-20 rounded-2xl border-2 border-penny-ink px-6 py-3 font-bold focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-penny-ink'
 const button = control + ' bg-penny-cream'
@@ -235,8 +236,14 @@ export default function TabletPage() {
       <section className="mx-auto my-auto w-full max-w-5xl space-y-5 py-8 text-center">
         {error && <p role="alert" className="rounded-2xl bg-penny-blush p-3 text-penny-rose">Today’s schedule couldn’t load.</p>}
         {feedback && <p role="status" className="rounded-2xl bg-penny-blush p-3">{feedback}</p>}
-        {!started ? <button className={primary} onClick={() => { setStarted(true); if ('speechSynthesis' in window) window.speechSynthesis.speak(new SpeechSynthesisUtterance('Hello, Grandpa.')) }}>Start Penny</button>
+        {!started ? <div className="mx-auto max-w-xl rounded-[2rem] border border-penny-mauve bg-penny-cream p-6 sm:p-8">
+          <img className="mx-auto h-14 w-auto object-contain" src="/brand/logo.png" alt="Penny" />
+          <PennyBird mood="wave" className="mx-auto w-40 sm:w-48" />
+          <h1 className="mb-5 text-5xl font-bold">Hello, Grandpa</h1>
+          <button className={primary} onClick={() => { setStarted(true); if ('speechSynthesis' in window) window.speechSynthesis.speak(new SpeechSynthesisUtterance('Hello, Grandpa.')) }}>Start Penny</button>
+        </div>
         : activeReminder ? <>
+          <PennyBird mood="talk" className="mx-auto w-36" />
           <h1 className="rounded-2xl bg-penny-cream p-5 text-5xl font-bold">{activeReminder.text}</h1>
           <p>{activeReminder.label}</p>
           {activeReminder.reminder_audio_url && <p>A message from Lena</p>}

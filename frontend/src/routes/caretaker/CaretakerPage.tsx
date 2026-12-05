@@ -4,6 +4,7 @@ import {
   type Contact, type Med, type ScheduleItem, type ScoreRow,
 } from '../../lib/api'
 import { call, register } from '../../lib/penny-call.js'
+import PennyBird from '../tablet/PennyBird'
 
 type Today = {
   scores: ScoreRow[]
@@ -101,7 +102,7 @@ export default function CaretakerPage() {
   return (
     <main className="min-h-dvh p-5 font-caretaker sm:p-10">
       <div className="mx-auto max-w-6xl space-y-6">
-        <header><p className="font-semibold">Penny</p><h1 className="text-4xl font-bold">Caretaker dashboard</h1></header>
+        <header><img className="mb-3 h-12 w-auto object-contain" src="/brand/logo-bold.png" alt="Penny" /><h1 className="text-4xl font-bold">Caretaker dashboard</h1></header>
         {status && <p role="status" className="rounded-xl bg-penny-blush px-4 py-2">{status}</p>}
         {!signedIn ? <form className={panel + ' grid max-w-sm gap-4'} onSubmit={signIn}>
           <label className="grid gap-1">Account<select className={field} name="token"><option value="lena">Lena</option><option value="rosa">Rosa</option></select></label>
@@ -141,12 +142,18 @@ export default function CaretakerPage() {
                   setStatus('Calling Grandpa…')
                 })}>Check in on Grandpa</button>
               </div>
-              <p>{today?.calls?.map((call) => call.name).join(', ') || 'No calls logged today'}</p>
+              {today?.calls?.length ? <p>{today.calls.map((call) => call.name).join(', ')}</p> : <div className="flex items-center gap-2">
+                <PennyBird mood="sleepy" className="w-20 shrink-0" />
+                <p>No calls yet</p>
+              </div>}
               <p>{today?.facecards?.length ?? 0} face card results today</p>
               {today?.mood && <p>Mood · {today.mood}</p>}
               {today?.doses?.map((dose) => <p key={dose.schedule_item_id}>{dose.label} · {dose.status === 'taken' ? 'Marked done' : dose.status}</p>)}
               <h3 className="text-lg font-semibold">Alerts</h3>
-              {today?.alerts?.length ? today.alerts.map((alert, index) => <p className="rounded-xl bg-penny-blush p-3" key={index}>{alert.message}</p>) : <p>No alerts</p>}
+              {today?.alerts?.length ? today.alerts.map((alert, index) => <p className="rounded-xl bg-penny-blush p-3" key={index}>{alert.message}</p>) : <div className="flex items-center gap-2">
+                <PennyBird mood="sleepy" className="w-20 shrink-0" />
+                <p>None yet</p>
+              </div>}
             </section>
             <section className={panel + ' space-y-3'}>
               <h2 className="text-2xl font-bold">Medication reminders</h2>
