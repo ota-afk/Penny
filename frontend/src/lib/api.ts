@@ -85,7 +85,8 @@ export const familyVisit = () => call('POST', '/api/family/visit', null, () => o
 
 // Tablet (Coder B; incoming call and primer: Coder A)
 export const alertHelp = () => call('POST', '/api/alerts/help', null, () => ok)
-export const tabletToday = () => call<{ items: ScheduleItem[] }>('GET', '/api/tablet/today', null, () => ({ items: mock.schedule() }))
+export const tabletToday = () => call<{ items: ScheduleItem[]; current_item_id: number | null; done_item_ids: number[] }>('GET', '/api/tablet/today', null,
+  () => ({ items: mock.schedule(), current_item_id: null, done_item_ids: [] }))
 export const markDone = (scheduleItemId: number) => call('POST', '/api/tablet/done', { schedule_item_id: scheduleItemId }, () => ok)
 export const notepad = () => call<{ entries: NotepadEntry[] }>('GET', '/api/tablet/notepad', null, () => ({ entries: mock.notepad() }))
 export const recall = (personId: string | null, result: RecallResult) => call('POST', '/api/tablet/recall', { person_id: personId, result }, () => ok)

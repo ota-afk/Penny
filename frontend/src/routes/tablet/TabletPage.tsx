@@ -1,8 +1,8 @@
 import './tablet-home.css'
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import {
-  alertHelp, faceCardVoice, setToken, notepad, personPage, tree,
-  type FaceCard, type FaceResult, type NotepadEntry, type PersonPage, type RecallResult, type ScheduleItem, type TreePerson,
+  alertHelp, faceCardResult, faceCardsNext, faceCardVoice, markDone, notepad, personPage, recall, setToken, tabletToday, tree,
+  type FaceCard, type FaceResult, type NotepadEntry, type PersonPage, type RecallResult, type TreePerson,
 } from '../../lib/api'
 import { call, register } from '../../lib/penny-call.js'
 import IncomingCall from './IncomingCall'
@@ -23,18 +23,6 @@ type Reminder = {
   reminder_audio_url: string | null
   text: string
 }
-type TabletSchedule = { items: ScheduleItem[]; current_item_id: number | null; done_item_ids: number[] }
-
-async function tabletRequest<T>(path: string, body?: object): Promise<T> {
-  const response = await fetch(path, {
-    method: body ? 'POST' : 'GET',
-    headers: { 'X-Penny-Token': 'tablet', ...(body ? { 'Content-Type': 'application/json' } : {}) },
-    body: body ? JSON.stringify(body) : undefined,
-  })
-  if (!response.ok) throw new Error('Tablet request failed')
-  return response.json()
-}
-
 function speaking(active: boolean) {
   window.dispatchEvent(new CustomEvent('penny-speaking', { detail: active }))
 }
@@ -63,7 +51,7 @@ function displayTime(time: string) {
 }
 
 export default function TabletPage() {
-  const [data, setData] = useState<TabletSchedule>()
+  const [data, setData] = useState<Awaited<ReturnType<typeof tabletToday>>>()
   const [error, setError] = useState(false)
   const [intro, setIntro] = useState(true)
   const [greetingPlaying, setGreetingPlaying] = useState(false)
@@ -136,14 +124,14 @@ export default function TabletPage() {
 
   async function refreshSchedule() {
     try {
-      setData(await tabletRequest<TabletSchedule>('/api/tablet/today'))
+      setData(await tabletToday())
       setError(false)
     } catch { setError(true) }
   }
 
   async function openPictures() {
     if (finishedPictures || cards.length) return
-    setCards((await tabletRequest<{ cards: FaceCard[] }>('/api/facecards/next')).cards)
+    setCards((await faceCardsNext()).cards)
     setStage('ask')
     setPerson(null)
     setRecallDay(null)
@@ -195,6 +183,11 @@ export default function TabletPage() {
   useEffect(() => {
     if (intro) return
     setToken('tablet')
+    if (import.meta.env.VITE_USE_MOCK === 'true') {
+      void onScoreUpdated()
+      const timer = window.setInterval(() => setNow(new Date()), 30_000)
+      return () => window.clearInterval(timer)
+    }
     const feed = new EventSource('/api/events?token=tablet')
     const refresh = () => { void onScoreUpdated() }
     const reminder = (event: MessageEvent<string>) => onReminder(event)
@@ -284,7 +277,7 @@ export default function TabletPage() {
   function answer(result: FaceResult) {
     if (!card || voiceBusy) return
     void act(async () => {
-      await tabletRequest('/api/facecards/result', { person_id: card.person_id, result })
+      await faceCardResult(card.person_id, result)
       setStage('reveal')
     })
   }
@@ -295,7 +288,7 @@ export default function TabletPage() {
       const caller = entries.find((entry) => entry.person_id === id)
       const result: RecallResult = id === null ? 'dont_remember' : caller ? 'free' : 'miss'
       const date = new Date().toDateString()
-      await tabletRequest('/api/tablet/recall', { person_id: id, result })
+      await recall(id, result)
       // Wording from docs/tablet.md "Recall moment"; a miss stays kind (design rule 7), never "wrong".
       const shown = caller ?? entries[0]
       const relation = people.find((p) => p.id === shown?.person_id)?.relation
@@ -341,7 +334,7 @@ export default function TabletPage() {
           {activeReminder.reminder_audio_url && <p className="text-stone-600">A message from Lena</p>}
           <button className={help + ' px-12 text-4xl sm:px-20 sm:py-8 sm:text-5xl'} disabled={busy} onClick={() => void act(async () => {
             if (activeReminder.type === 'med') {
-              await tabletRequest('/api/tablet/done', { schedule_item_id: activeReminder.schedule_item_id })
+              await markDone(activeReminder.schedule_item_id)
               await refreshSchedule()
             } else {
               setDismissed((ids) => [...ids, activeReminder.schedule_item_id])
