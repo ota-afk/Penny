@@ -132,3 +132,6 @@ Everything from here down happens on Saturday.
 
 - Fix pass: server reminders, event queueing, nudge expiry, master theme and original bird assets are in place. The editable MediBang file stays local.
   Pytest, frontend build, and a live local tablet reminder passed. Live phone alerts still need Coder A’s hook and Render credentials.
+
+- Coder A phases 1+2: PIN gate, call status, greeting, nudge banner, primer, recap, screener fallback, help and alert calls (`raise_alert` is in).
+  Tests, build and lint pass locally. Not yet tried on real phones, with ElevenLabs/Claude keys, or with the ElevenLabs screener agent.

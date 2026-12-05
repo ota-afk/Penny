@@ -2,12 +2,41 @@
 
 Rule for this folder: never return strength, half-life, priority, face card data or meds.
 """
-from fastapi import APIRouter, HTTPException
+import time
+from datetime import datetime
+from pathlib import Path
+
+from fastapi import APIRouter, File, Form, Header, HTTPException, UploadFile
 from pydantic import BaseModel
 
+from app import services
 from app.data import store
+from app.events import broadcast, queue_databricks
+
+UPLOADS = Path(__file__).resolve().parents[2] / "uploads"  # git-ignored
+MAX_AUDIO = 2_000_000  # bytes; 10 seconds of phone audio is far smaller
+EXTENSIONS = {"audio/webm": "webm", "audio/mp4": "m4a", "audio/ogg": "ogg"}  # iPhone sends mp4
 
 router = APIRouter()
+
+
+def _caller(token: str) -> dict:
+    # shortcut: link token = seed ID, no PIN session (PROPOSED auth, contracts §1); add one before real use.
+    p = store.person(token)
+    if not p or p["role"] == "patient":
+        raise HTTPException(401, "unknown link token")
+    return p
+
+
+async def _read_audio(audio: UploadFile) -> tuple[bytes, str]:
+    """The audio bytes and file extension. Rejects non-audio and oversized uploads."""
+    ext = EXTENSIONS.get((audio.content_type or "").split(";")[0])
+    if not ext:
+        raise HTTPException(415, "Send a webm, mp4 or ogg recording.")
+    data = await audio.read(MAX_AUDIO + 1)
+    if not data or len(data) > MAX_AUDIO:
+        raise HTTPException(413, "That recording is empty or too long.")
+    return data, ext
 
 
 def _todo(what: str):
@@ -44,18 +73,53 @@ def family_circle():
 
 
 @router.get("/api/family/nudge")
-def family_nudge():
-    _todo("nudge banner data, 11:00-12:30 (PROPOSED path)")
+def family_nudge(x_penny_token: str = Header("")):
+    """None = no open nudge for this person right now."""
+    pid = _caller(x_penny_token)["id"]
+    nudge = store.STATE.get("nudges", {}).get(pid)
+    if not nudge or nudge["status"] != "pending" or nudge["window_end"] <= datetime.now(store.tz()):
+        return None
+    return {"window": nudge["window"], "brief": nudge["brief"]}
 
 
 @router.post("/api/greeting")
-def greeting():
-    _todo("5-second greeting upload, 11:00-12:30")
+async def greeting(audio: UploadFile = File(...), x_penny_token: str = Header("")):
+    """Save the 5-second hello the tablet plays before this person's call."""
+    person = _caller(x_penny_token)
+    data, ext = await _read_audio(audio)
+    folder = UPLOADS / "greetings"
+    folder.mkdir(parents=True, exist_ok=True)
+    # The ID comes from our seed, never from the upload, so the path can't be steered.
+    name = f"{person['id']}-{int(time.time())}.{ext}"
+    (folder / name).write_bytes(data)
+    person["greeting_url"] = f"/uploads/greetings/{name}"
+    return {"greeting_url": person["greeting_url"]}
 
 
 @router.post("/api/recap")
-def recap():
-    _todo("10-second recap -> ElevenLabs STT -> Claude, 1:00-2:30 (PROPOSED path)")
+async def recap(audio: UploadFile | None = File(None), text: str = Form(""), call_id: str = Form(""),
+                x_penny_token: str = Header("")):
+    """Audio or typed recap -> topic and next brief. The words themselves are never stored."""
+    pid = _caller(x_penny_token)["id"]
+    words = text.strip()[:1000]
+    if not words and audio:
+        data, ext = await _read_audio(audio)
+        words = await services.transcribe(data, f"recap.{ext}") or ""
+    if not words:
+        raise HTTPException(422, "Couldn't hear that. Type your recap instead.")
+    result = await services.read_recap(words)
+    topic = result["topic"]
+    store.STATE["topics"].insert(0, {"person_id": pid, "topic": topic, "at": datetime.now(store.tz())})
+    store.STATE["next_brief"] = {**store.STATE.get("next_brief", {}), "text": result["next_brief"]}
+    # Put the topic on this person's latest call so the tablet's notepad shows it.
+    for calls in (store.STATE["calls"], store.STATE["calls_today"]):
+        mine = [c for c in calls if c["person_id"] == pid and (not call_id or c.get("id") == call_id)]
+        if mine:
+            mine[-1]["topic"] = topic
+    queue_databricks("recap", {"person_id": pid, **result})
+    broadcast("recap_done", {"person_id": pid, "topic": topic})
+    broadcast("score_updated")
+    return {"topic": topic, "next_brief": result["next_brief"]}  # mood stays caretaker-only
 
 
 @router.post("/api/family/visit")

@@ -1,25 +1,27 @@
 """Calls, phone line, screener and alerts (Coder A, Tier 1). Stubs until Saturday's accounts exist.
 
-Every path here is in docs/contracts.md §1. 501 = not built yet; the frontend mock covers it meanwhile.
+Paths are in docs/contracts.md §1; /twilio/screen is PROPOSED (the no-PIN route to the screener).
 Every /twilio/* webhook must call _check_twilio() first, so only Twilio can drive our call flow.
 """
 import os
+from datetime import datetime
+from hmac import compare_digest
+from typing import Literal
+from xml.sax.saxutils import escape
 
 from fastapi import APIRouter, Header, HTTPException, Request, Response
+from pydantic import BaseModel
 from twilio.jwt.access_token import AccessToken
 from twilio.jwt.access_token.grants import VoiceGrant
 from twilio.request_validator import RequestValidator
 
 from app.data import store
+from app.events import broadcast, queue_databricks, record_alert
 
 router = APIRouter()
 
 # The four values a browser Device token needs; any one empty -> 503 and the screens simulate calls.
 _TOKEN_KEYS = ("TWILIO_ACCOUNT_SID", "TWILIO_API_KEY", "TWILIO_API_SECRET", "TWILIO_TWIML_APP_SID")
-
-
-def _todo(what: str):
-    raise HTTPException(501, f"Not built yet: {what} (Coder A, see docs/calls.md)")
 
 
 def _twiml(body: str) -> Response:
@@ -68,32 +70,96 @@ async def twilio_voice(request: Request):
     # Only seed IDs, so nothing the caller sends ends up raw inside the TwiML.
     if not store.person(to):
         raise HTTPException(400, f"unknown identity {to!r}")
-    # shortcut: no action="/twilio/status" until that endpoint is built (11:00 block); a 501 there
-    # would make Twilio read "application error" to the caller when the call ends.
+    caller = form.get("From", "").removeprefix("client:")
+    # The call counts for the family member, whichever side dialled.
+    person_id = caller if caller != "grandpa" and store.person(caller) else to
+    return _twiml(_dial_client(to, person_id))
+
+
+def _dial_client(to: str, person_id: str, caller_id: str = "") -> str:
     # answerOnBridge: the caller keeps ringing until the tablet answers, so "accepted" means really talking.
-    return _twiml(f'<Dial answerOnBridge="true"><Client>{to}</Client></Dial>')
+    # action: Twilio reports how the call went, which resets that person's clock.
+    extra = f' callerId="client:{caller_id}"' if caller_id else ""
+    return (f'<Dial answerOnBridge="true" action="/twilio/status?person={person_id}"{extra}>'
+            f"<Client>{to}</Client></Dial>")
 
 
 @router.post("/twilio/status")
-def twilio_status():
-    _todo("call status callback that resets the person's clock, 11:00-12:30")
+async def twilio_status(request: Request, person: str = ""):
+    """<Dial action>: log a call that really happened and reset that person's clock."""
+    form = await _check_twilio(request)
+    call_id = form.get("CallSid", "")
+    if form.get("DialCallStatus") == "completed":
+        # record_call ignores the patient and repeats of the same CallSid.
+        store.record_call({"id": call_id, "person_id": person,
+                           "at": datetime.now(store.tz()), "channel": "app"})
+    else:  # busy / no-answer: nobody talked, so the clock stays
+        broadcast("call_ended", {"call_id": call_id, "person_id": person, "talked": False})
+    return _twiml("<Hangup/>")
 
 
 @router.post("/twilio/incoming")
-def twilio_incoming():
-    _todo("Grandpa's number with the <Gather> PIN gate, 11:00-12:30 (PROPOSED path)")
+async def twilio_incoming(request: Request):
+    """Grandpa's phone number: ask for a family PIN. No digits -> the screener."""
+    await _check_twilio(request)
+    return _twiml("<Say>You've reached Grandpa's line.</Say>"
+                  '<Gather numDigits="4" action="/twilio/pin" timeout="6">'
+                  "<Say>If you are family, enter your PIN.</Say></Gather>"
+                  "<Redirect>/twilio/screen</Redirect>")
 
 
 @router.post("/twilio/pin")
-def twilio_pin():
-    _todo("PIN check, 11:00-12:30 (PROPOSED path)")
+async def twilio_pin(request: Request):
+    """Right PIN rings the tablet as that person; anything else goes to the screener."""
+    form = await _check_twilio(request)
+    digits = form.get("Digits", "")
+    # Caller ID can be faked, so only the PIN says who this is. One try, then the screener.
+    who = next((p for p in store.STATE["people"] if digits and p.get("pin") == digits), None)
+    if not who:
+        return _twiml("<Redirect>/twilio/screen</Redirect>")
+    return _twiml(_dial_client("grandpa", who["id"], caller_id=who["id"]))
+
+
+@router.post("/twilio/screen")
+async def twilio_screen(request: Request):
+    """No PIN: the screener answers. It never connects the caller to Grandpa."""
+    await _check_twilio(request)
+    agent = os.getenv("ELEVENLABS_AGENT_NUMBER", "")
+    if agent:
+        return _twiml(f"<Dial>{escape(agent)}</Dial>")
+    # shortcut: no ElevenLabs agent yet, so say the line, alert the caretaker and hang up.
+    record_alert({"type": "scam", "message": "A caller without a PIN was blocked on Grandpa's line."})
+    return _twiml("<Say>You've reached Grandpa's line. This call is answered by an automated assistant. "
+                  "I can't connect you. Please contact his family.</Say><Hangup/>")
+
+
+class FlagIn(BaseModel):
+    category: Literal["scam", "care team", "other"]
+    caller: str = ""
+    summary: str
 
 
 @router.post("/api/screener/flag")
-def screener_flag():
-    _todo("ElevenLabs flag tool -> screened_calls, 1:00-2:30 (PROPOSED path)")
+async def screener_flag(body: FlagIn, x_penny_secret: str = Header("")):
+    """The ElevenLabs agent's `flag` tool: save the screened call and alert on scam or care team."""
+    secret = os.getenv("SCREENER_SECRET", "")
+    if not secret:
+        raise HTTPException(503, "SCREENER_SECRET is not set")
+    if not compare_digest(x_penny_secret.encode(), secret.encode()):
+        raise HTTPException(401, "bad screener secret")
+    row = {**body.model_dump(), "at": datetime.now(store.tz()).isoformat()}
+    store.STATE.setdefault("screened_calls", []).append(row)
+    queue_databricks("screened_call", row)
+    if body.category != "other":
+        kind = "scam" if body.category == "scam" else "care_team"
+        record_alert({"type": kind, "message": body.summary[:300]})
+    return {"ok": True}
 
 
 @router.post("/api/alerts/help")
-def alert_help():
-    _todo("\"I need help\" alert call to the caretaker, 1:00-2:30 (PROPOSED path)")
+async def alert_help(x_penny_token: str = Header("")):
+    """The tablet's "I need help" button."""
+    if x_penny_token != "tablet":
+        raise HTTPException(401, "only the tablet can ask for help")
+    record_alert({"type": "help", "message": "Grandpa pressed I need help."})
+    return {"ok": True}

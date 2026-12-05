@@ -40,6 +40,10 @@ for r in (events.router, calls.router, family.router, tablet.router, caretaker.r
     app.include_router(r)
 
 
+# Recorded greetings. check_dir=False: the folder only appears after the first upload.
+app.mount("/uploads", StaticFiles(directory=family.UPLOADS, check_dir=False))
+
+
 @app.get("/api/health")
 def health():
     """Also the tablet's 30-second keep-awake ping."""

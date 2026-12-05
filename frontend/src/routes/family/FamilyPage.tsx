@@ -1,9 +1,15 @@
-// Family phone (Coder A). Placeholder: proves the route and the API load. Words only, never numbers.
-// Call Grandpa (11:00 block): no PIN here, the personal link already proves who's calling (docs/family.md).
-import { useEffect, useState } from 'react'
-import { familyCircle, setToken } from '../../lib/api'
+// Family phone (Coder A): PIN once, Call Grandpa, nudge and brief, greeting and recap, Grandpa's circle.
+// Words only, never numbers. Calls through the app need no PIN of their own (docs/family.md).
+import { useEffect, useEffectEvent, useState } from 'react'
+import {
+  checkPin, familyCircle, familyNudge, sendRecap, setToken, uploadGreeting, type CircleRow, type Nudge,
+} from '../../lib/api'
 import { answer, call, hangUp, onIncoming, register } from '../../lib/penny-call.js'
-import { useLoad } from '../../lib/useLoad'
+import Recorder from './Recorder'
+
+const mock = import.meta.env.VITE_USE_MOCK === 'true'
+const input = 'min-h-14 w-full max-w-xs rounded-2xl bg-white px-4 text-xl ring-2 ring-penny-outline'
+const button = 'min-h-14 rounded-2xl bg-penny-blush px-6 text-xl font-semibold ring-2 ring-penny-outline'
 
 // off = no live calling (mock mode, no Twilio keys, or setup failed); the page still works without it.
 // ringing = Grandpa (or the caretaker) is calling this phone from the tablet.
@@ -11,10 +17,66 @@ type CallState = 'idle' | 'calling' | 'ringing' | 'live' | 'off'
 
 export default function FamilyPage({ token }: { token: string }) {
   setToken(token)
-  const { data, error } = useLoad(familyCircle)
-  const mock = import.meta.env.VITE_USE_MOCK === 'true'
+  const key = `penny-pin-${token}`  // remembered on this phone
+  const [ready, setReady] = useState(() => localStorage.getItem(key) === 'ok')
+  const [pin, setPin] = useState('')
+  const [error, setError] = useState('')
+
+  if (ready) return <Family token={token} />
+  return (
+    <main className="min-h-screen p-6">
+      <h1 className="text-3xl font-bold">Welcome to Penny</h1>
+      <form className="mt-4 space-y-3" onSubmit={(e) => {
+        e.preventDefault()
+        setError('')
+        checkPin(token, pin)
+          .then(() => { localStorage.setItem(key, 'ok'); setReady(true) })
+          .catch(() => setError('That PIN doesn’t match this link.'))
+      }}>
+        <label className="block text-xl">Your 4-digit PIN
+          <input className={input + ' mt-2 block'} type="password" inputMode="numeric" maxLength={4}
+            value={pin} onChange={(e) => setPin(e.target.value)} />
+        </label>
+        <button className={button} disabled={pin.length !== 4}>Open</button>
+        {error && <p role="alert" className="text-red-800">{error}</p>}
+      </form>
+    </main>
+  )
+}
+
+function Family({ token }: { token: string }) {
+  const [people, setPeople] = useState<CircleRow[]>([])
+  const [nudge, setNudge] = useState<Nudge | null>(null)  // null = no nudge for this person right now
+  const [error, setError] = useState('')
+  const [talked, setTalked] = useState(false)  // true after a real call, to ask for the recap
+  const [typed, setTyped] = useState('')
+  const [saved, setSaved] = useState('')
   const [callState, setCallState] = useState<CallState>(mock ? 'off' : 'idle')
   const [caller, setCaller] = useState('Grandpa')  // who is ringing this phone
+
+  const load = useEffectEvent(() => {
+    Promise.all([familyCircle(), familyNudge()])
+      .then(([circle, next]) => { setPeople(circle.people); setNudge(next); setError('') })
+      .catch((e: Error) => setError(e.message))
+  })
+
+  useEffect(() => {
+    load()
+    if (mock) return
+    const feed = new EventSource(`/api/events?token=${encodeURIComponent(token)}`)
+    const refresh = () => load()
+    for (const name of ['nudge', 'score_updated']) feed.addEventListener(name, refresh)
+    return () => feed.close()
+  }, [token])
+
+  async function sendTyped() {
+    const form = new FormData()
+    form.append('text', typed)
+    const r = await fetch('/api/recap', { method: 'POST', headers: { 'X-Penny-Token': token }, body: form })
+    if (!r.ok) { setSaved('That didn’t go through. Try again.'); return }
+    setSaved('Saved. Thank you!')
+    setTyped('')
+  }
 
   useEffect(() => {
     if (mock) return
@@ -26,8 +88,9 @@ export default function FamilyPage({ token }: { token: string }) {
       setCaller(identity === 'grandpa' ? 'Grandpa' : identity.charAt(0).toUpperCase() + identity.slice(1))
       setCallState('ringing')
     })
-    const accepted = () => setCallState('live')
-    const ended = () => setCallState('idle')
+    let live = false  // only ask for a recap after a call that connected
+    const accepted = () => { live = true; setCallState('live') }
+    const ended = () => { if (live) { setTalked(true); setSaved('') } live = false; setCallState('idle') }
     window.addEventListener('penny-call:accepted', accepted)
     window.addEventListener('penny-call:ended', ended)
     return () => {
@@ -35,7 +98,7 @@ export default function FamilyPage({ token }: { token: string }) {
       window.removeEventListener('penny-call:accepted', accepted)
       window.removeEventListener('penny-call:ended', ended)
     }
-  }, [token, mock])
+  }, [token])
 
   async function callGrandpa() {
     setCallState('calling')
@@ -51,6 +114,11 @@ export default function FamilyPage({ token }: { token: string }) {
     <main className="min-h-screen p-6">
       <h1 className="text-3xl font-bold">Family · {token}</h1>
       {error && <p className="text-red-800">{error}</p>}
+      {nudge && <section className="mt-4 rounded-2xl bg-penny-butter p-4">
+        <p className="text-xl font-semibold">Grandpa would love to hear from you</p>
+        <p>Call between {nudge.window}, he’s free and alert then.</p>
+        <p>{nudge.brief}</p>
+      </section>}
       <section className="mt-4 space-y-2">
         {callState === 'off' ? <p>Live calling isn't set up yet.</p>
           : callState === 'idle' ? <button className="min-h-14 rounded-2xl bg-penny-blush px-6 text-xl font-semibold ring-2 ring-penny-outline" onClick={() => void callGrandpa()}>Call Grandpa</button>
@@ -66,9 +134,24 @@ export default function FamilyPage({ token }: { token: string }) {
             <button className="min-h-14 rounded-2xl bg-white px-6 text-xl font-semibold ring-2 ring-penny-outline" onClick={hangUp}>Hang up</button>
           </>}
       </section>
+      {talked && <section className="mt-4 space-y-2">
+        <h2 className="text-xl font-semibold">What did you talk about?</h2>
+        <Recorder label="Record a recap" seconds={10}
+          onDone={async (audio) => { await sendRecap(audio, '') }} />
+        <label className="block">Or type it
+          <input className={input + ' mt-1 block'} value={typed} maxLength={500} onChange={(e) => setTyped(e.target.value)} />
+        </label>
+        <button className={button} disabled={!typed.trim()} onClick={() => void sendTyped()}>Send</button>
+        {saved && <p role="status">{saved}</p>}
+      </section>}
+      <section className="mt-4 space-y-2">
+        <h2 className="text-xl font-semibold">Your hello</h2>
+        <p>Grandpa hears this before your call.</p>
+        <Recorder label="Record a hello" seconds={5} onDone={async (audio) => { await uploadGreeting(audio) }} />
+      </section>
       <h2 className="mt-4 text-xl font-semibold">Grandpa's circle</h2>
       <ul className="mt-2 space-y-1">
-        {data?.people.map((p) => <li key={p.id}>{p.name}, {p.relation}: {p.status_label}</li>)}
+        {people.map((p) => <li key={p.id}>{p.name}, {p.relation}: {p.status_label}</li>)}
       </ul>
     </main>
   )
