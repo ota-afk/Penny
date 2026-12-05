@@ -70,7 +70,8 @@ async def twilio_voice(request: Request):
         raise HTTPException(400, f"unknown identity {to!r}")
     # shortcut: no action="/twilio/status" until that endpoint is built (11:00 block); a 501 there
     # would make Twilio read "application error" to the caller when the call ends.
-    return _twiml(f"<Dial><Client>{to}</Client></Dial>")
+    # answerOnBridge: the caller keeps ringing until the tablet answers, so "accepted" means really talking.
+    return _twiml(f'<Dial answerOnBridge="true"><Client>{to}</Client></Dial>')
 
 
 @router.post("/twilio/status")

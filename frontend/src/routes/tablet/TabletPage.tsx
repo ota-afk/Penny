@@ -5,6 +5,7 @@ import {
 } from '../../lib/api'
 import { useLoad } from '../../lib/useLoad'
 import { call, register } from '../../lib/penny-call.js'
+import IncomingCall from './IncomingCall'
 
 const control = 'min-h-20 rounded-2xl px-6 py-3 font-semibold shadow-sm ring-2 ring-penny-outline focus-visible:outline-4 focus-visible:outline-penny-ink'
 const button = control + ' bg-white'
@@ -108,6 +109,7 @@ export default function TabletPage() {
 
   return (
     <main className="flex min-h-dvh flex-col px-5 pb-28 pt-5 text-[28px]">
+      {started && <IncomingCall />}
       <header className="flex flex-wrap items-center justify-between gap-4">
         <p>{now.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })} · {now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</p>
         <button className={help} disabled={busy} onClick={() => void act(async () => {

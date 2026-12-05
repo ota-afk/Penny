@@ -43,4 +43,4 @@ def test_voice_dials_client_with_good_signature(client):
     form = {"To": "grandpa"}
     sig = RequestValidator("test-auth-token").compute_signature(PUBLIC + "/twilio/voice", form)
     r = client.post("/twilio/voice", data=form, headers={"X-Twilio-Signature": sig})
-    assert r.status_code == 200 and "<Dial><Client>grandpa</Client></Dial>" in r.text
+    assert r.status_code == 200 and '<Dial answerOnBridge="true"><Client>grandpa</Client></Dial>' in r.text
