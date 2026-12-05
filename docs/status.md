@@ -40,17 +40,17 @@ Everything from here down happens on Saturday.
 ## Coder A: calls, voice, family page (Tier 1)
 9:00–9:45 accounts
 - [ ] Twilio: upgrade (about $20), buy a number, API key, TwiML App, verify Lena's (the designer's) phone
-- [ ] ElevenLabs and Anthropic API keys; put every key in the shared `.env`
+- [x] ElevenLabs and Anthropic API keys; put every key in the shared `.env`
 
 9:45–11:00 first call
-- [ ] `GET /api/twilio/token` and `POST /twilio/voice` (Carry: `/api/twilio/token`, `/api/twilio/voice` in main.py)
-- [ ] `penny-call.js` call module; hand it to Coder B for the tablet (Carry: frontend/src/twilio.js)
+- [x] `GET /api/twilio/token` and `POST /twilio/voice` (Carry: `/api/twilio/token`, `/api/twilio/voice` in main.py)
+- [x] `penny-call.js` call module; hand it to Coder B for the tablet (Carry: frontend/src/twilio.js)
 - [ ] Phone browser calls `client:grandpa` and the tablet rings
 
 11:00–12:30 family page and phone line
-- [ ] Family link with one-time PIN, remembered on that phone
-- [ ] Greeting recorder; uploads to `POST /api/greeting` (Carry: components/Recorder.jsx with `seconds={5}`)
-- [ ] Nudge banner and brief over live updates; Call Grandpa button
+- [x] Family link with one-time PIN, remembered on that phone
+- [x] Greeting recorder; uploads to `POST /api/greeting` (Carry: components/Recorder.jsx with `seconds={5}`)
+- [x] Nudge banner and brief over live updates; Call Grandpa button
 - [ ] Grandpa's number: PIN gate with `<Gather>`; correct PIN connects to the tablet (Carry: `/api/twilio/voice`, `/pin`)
 - [ ] `POST /twilio/status` logs the call and resets that person's clock
 - [ ] Tablet's incoming call and primer: primer for 5 seconds, then answer (taken from Coder B; Carry: `primer_for()` in main.py, primer effect in Tablet.jsx)
@@ -61,19 +61,19 @@ Everything from here down happens on Saturday.
 - [ ] Alert calls to the caretaker's phone: missed dose, scam, "I need help" (Carry: `raise_alert()`)
 
 2:30–3:15 Tier 1 extras
-- [ ] "Grandpa's circle": `GET /api/family/circle` and the section, labels from strength, never raw numbers (Carry: `family_circle()`)
-- [ ] Read-only notepad: `GET /api/tablet/notepad` and the screen
+- [x] "Grandpa's circle": `GET /api/family/circle` and the section, labels from strength, never raw numbers (Carry: `family_circle()`)
+- [x] Read-only notepad: `GET /api/tablet/notepad` and the screen
 - [ ] Med list shows the 3 seed meds; Check in call reuses the call module
 
 ## Coder B: data, score, tablet, caretaker dashboard (Tier 1)
 9:00–9:45 accounts
-- [ ] Databricks Free Edition: workspace, schema `penny.demo`, SQL warehouse, access token
+- [x] Databricks Free Edition: workspace, schema `penny.demo`, SQL warehouse, access token
 - [x] Render free web service from the GitHub repo; fixed URL: https://penny-aez5.onrender.com
 
 9:45–11:00 data
-- [ ] Run the table script and load the demo story seed (Carry: databricks/setup.sql, seed.py)
+- [x] Run the table script and load the demo story seed (Carry: databricks/setup.sql, seed.py)
 - [ ] `v_priority` view; check Theo 0.82, Maya 0.44, Sam 0.02 in the SQL editor (Carry: score.py, tests/test_score.py)
-- [ ] Backend data layer with the Databricks SQL connector; Server-Sent Events channel; demo reset `POST /api/demo/reset` (Carry: databricks_sink.py, `seed.reset()`)
+- [x] Backend data layer with the Databricks SQL connector; Server-Sent Events channel; demo reset `POST /api/demo/reset` (Carry: databricks_sink.py, `seed.reset()`)
 
 11:00–12:30 tablet
 - [ ] Install as an app from Chrome, Start Penny, bottom bar, "I need help" button on every screen (calls Coder A's alert endpoint)
@@ -83,7 +83,7 @@ Everything from here down happens on Saturday.
 1:00–2:30 score and memory
 - [x] Face cards: three buttons, gentle misses, at most 3 cards, ending on the strongest; `POST /api/facecards/result` updates the half-life
 - [ ] Nudge: `POST /api/nudges/run`, the Databricks Job writing pending nudges, the backend picking them up every 30 seconds (Carry: databricks/nudge_job.py)
-- [ ] Family tree and person page with topics, last call day and Call buttons
+- [x] Family tree and person page with topics, last call day and Call buttons
 
 2:30–3:15 caretaker dashboard
 - [ ] Today status, scores table, alerts list. **[decided]** The scores table shows half-life, strength and priority next to the equations, exactly as score.py computes them (the prototype took these out; put them back)
@@ -138,3 +138,6 @@ Everything from here down happens on Saturday.
 
 - Coder A Tier 2 (started before the 2:30 check, by decision): items 4 (I visited), 7 (alerts ring Rosa 16:00–22:00 via ROSA_PHONE), 1 (voice face cards), 6 (meds search/add/edit/stop, refill, pharmacy; dose history not built).
   Tests, build and lint pass locally. Not tried live. Not built: 2, 3, 5, 8 and the item 7 handoff note.
+
+- 2:15 Tier 1 check: ticked what passes tests or answers live on Render. Databricks tables and v_priority are live, but show Theo 0.36 / Maya 0.15 / Sam 0.01, not 0.82 / 0.44 / 0.02 (reseed before the demo).
+  Not yet tried live: browser call to the tablet, Grandpa's number (PIN gate, screener), alert calls, recap with real keys, nudge Job. Render runs an older build; caretaker scores don't show half-life yet.

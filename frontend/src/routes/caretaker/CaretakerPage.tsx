@@ -234,15 +234,22 @@ export default function CaretakerPage() {
         {tab === 'memory' && <Card>
           <CardHeader><CardTitle className="flex items-center gap-2"><Icon name="brain" />Who Grandpa remembers</CardTitle><Button disabled={busy} onClick={nudge}><Icon name="send" /> Send a nudge now</Button></CardHeader>
           <CardContent><div className="overflow-x-auto"><table className="w-full text-left text-sm">
-            <thead className="text-stone-500"><tr>{['Person', 'Estimated strength', 'Last call', 'Family sees'].map((title) => <th className="whitespace-nowrap px-2 py-2" key={title} scope="col">{title}</th>)}</tr></thead>
+            <thead className="text-stone-500"><tr>{['Person', 'Half-life', 'Strength', 'Priority', 'Last call', 'Family sees'].map((title) => <th className="whitespace-nowrap px-2 py-2" key={title} scope="col">{title}</th>)}</tr></thead>
             <tbody className="divide-y divide-[#e4d9c3]">{today?.scores.map((row, index) => <tr className={index === 0 ? 'bg-penny-blush/60' : ''} key={row.id}>
               <th scope="row" className="p-2 font-medium"><span className="flex items-center gap-2"><Avatar person={row} size={28} />{row.name}{index === 0 && row.priority > 0.5 && <Badge tone="low">Next to call</Badge>}</span></th>
-              <td className="p-2 tabular-nums">{Math.round(row.strength * 100)}%</td>
+              {/* Raw numbers exactly as penny_score.py computes them (docs/caretaker.md: caretaker only, never on tablet or family). */}
+              <td className="p-2 tabular-nums">{row.half_life.toFixed(2)} d</td>
+              <td className="p-2 tabular-nums">{row.strength.toFixed(2)}</td>
+              <td className="p-2 tabular-nums">{row.priority.toFixed(2)}</td>
               <td className="p-2 tabular-nums">{row.days_since_call < 1 ? 'Today' : Math.round(row.days_since_call) + ' d ago'}</td>
               <td className="p-2"><Badge tone={row.label === 'Knows you well' ? 'good' : row.label === 'Could use a call' ? 'okay' : 'low'}>{row.label}</Badge></td>
             </tr>)}</tbody>
           </table></div>
-          <CardDescription className="mt-4">Estimated strength reflects recent contact and face cards. Next to call also considers time since the last call.</CardDescription>
+          <CardDescription className="mt-4 space-y-1">
+            <span className="block">Half-life h (days): after a face card h × 2 if named, × 1.2 after a hint, × 0.5 if missed; kept between 0.5 and 60.</span>
+            <span className="block">Strength = 2^(−days since last call or face card ÷ h)</span>
+            <span className="block">Priority = 0.6 × (1 − strength) + 0.4 × min(days since last call ÷ 14, 1)</span>
+          </CardDescription>
             <h3 className="mt-5 font-semibold">Recent topics</h3>
             {today?.topics?.length ? <ul>{today.topics.map((entry, i) => <li key={i}>{people.find(p => p.id === entry.person_id)?.name} · {entry.topic}</li>)}</ul> : <p>No topics yet.</p>}
             <h3 className="mt-4 font-semibold">Nudge status</h3>
