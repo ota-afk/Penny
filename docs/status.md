@@ -68,7 +68,7 @@ Everything from here down happens on Saturday.
 ## Coder B: data, score, tablet, caretaker dashboard (Tier 1)
 9:00–9:45 accounts
 - [ ] Databricks Free Edition: workspace, schema `penny.demo`, SQL warehouse, access token
-- [ ] Render free web service from the GitHub repo; note the fixed URL for Coder A's Twilio settings (Carry: render.yaml)
+- [x] Render free web service from the GitHub repo; fixed URL: https://penny-aez5.onrender.com
 
 9:45–11:00 data
 - [ ] Run the table script and load the demo story seed (Carry: databricks/setup.sql, seed.py)
@@ -77,17 +77,17 @@ Everything from here down happens on Saturday.
 
 11:00–12:30 tablet
 - [ ] Install as an app from Chrome, Start Penny, bottom bar, "I need help" button on every screen (calls Coder A's alert endpoint)
-- [ ] Today timeline and reminders, with the 30-second ping that keeps Render awake
+- [x] Today timeline and server-driven reminders, with the 30-second tablet health ping
 - [ ] (Incoming call and primer: moved to Coder A, above)
 
 1:00–2:30 score and memory
-- [ ] Face cards: three buttons, gentle misses, at most 3 cards, ending on the strongest; `POST /api/facecards/result` updates the half-life (Carry: `facecards_next()`, FaceCards in Tablet.jsx)
+- [x] Face cards: three buttons, gentle misses, at most 3 cards, ending on the strongest; `POST /api/facecards/result` updates the half-life
 - [ ] Nudge: `POST /api/nudges/run`, the Databricks Job writing pending nudges, the backend picking them up every 30 seconds (Carry: databricks/nudge_job.py)
 - [ ] Family tree and person page with topics, last call day and Call buttons
 
 2:30–3:15 caretaker dashboard
 - [ ] Today status, scores table, alerts list. **[decided]** The scores table shows half-life, strength and priority next to the equations, exactly as score.py computes them (the prototype took these out; put them back)
-- [ ] Schedule list with add and remove; med list from seed
+- [x] Schedule list with add and remove; med list from seed
 - [ ] Genie space on the tables, with two questions ready to show (Carry: databricks/genie_instructions.md)
 
 ## Designer
@@ -126,3 +126,9 @@ Everything from here down happens on Saturday.
 (2-line note at each block change: what works, what's stuck)
 
 - Coder A: please expose `app.calls.alerts.raise_alert(alert: dict)` to ring Lena when the scheduler reports a missed dose.
+
+- 9:45–11:00 Data: demo reset, seed-derived scores and the tablet SSE stream work locally.
+  Databricks setup, seed, SQL priority check, Job execution, and Genie remain unverified.
+
+- Fix pass: server reminders, event queueing, nudge expiry, master theme and original bird assets are in place. The editable MediBang file stays local.
+  Pytest, frontend build, and a live local tablet reminder passed. Live phone alerts still need Coder A’s hook and Render credentials.
