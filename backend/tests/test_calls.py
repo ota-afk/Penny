@@ -188,6 +188,21 @@ def test_typed_recap_without_keys_finds_fishing(client):
     assert r.json() == {"topic": "fishing", "next_brief": "Ask about fishing."}
 
 
+def test_retrying_a_saved_recap_writes_one_topic_and_one_event(client, monkeypatch):
+    from app.family import router as family
+
+    queued = []
+    monkeypatch.setattr(family, "queue_databricks", lambda event, row: queued.append(event))
+    before = len(store.STATE["topics"])
+    form = {"text": "We talked about fishing.", "submission_id": "retry-one"}
+    headers = {"X-Penny-Token": "theo"}
+    first = client.post("/api/recap", data=form, headers=headers)
+    retry = client.post("/api/recap", data=form, headers=headers)
+    assert first.is_success and retry.json() == first.json()
+    assert len(store.STATE["topics"]) == before + 1
+    assert queued == ["recap"]
+
+
 def test_maya_sees_the_brief_from_theos_recap(client):
     client.post("/api/recap", data={"text": "We talked about fishing."}, headers={"X-Penny-Token": "theo"})
     r = client.get("/api/family/nudge", headers={"X-Penny-Token": "maya"})

@@ -100,9 +100,13 @@ async def greeting(audio: UploadFile = File(...), x_penny_token: str = Header(""
 
 @router.post("/api/recap")
 async def recap(audio: UploadFile | None = File(None), text: str = Form(""), call_id: str = Form(""),
-                x_penny_token: str = Header("")):
+                submission_id: str = Form("", max_length=80), x_penny_token: str = Header("")):
     """Audio or typed recap -> topic and next brief. The words themselves are never stored."""
     pid = _caller(x_penny_token)["id"]
+    receipts = store.STATE.setdefault("recap_receipts", {})
+    key = (pid, submission_id)
+    if submission_id and key in receipts:
+        return receipts[key]
     words = text.strip()[:1000]
     if not words and audio:
         data, ext = await _read_audio(audio)
@@ -110,6 +114,11 @@ async def recap(audio: UploadFile | None = File(None), text: str = Form(""), cal
     if not words:
         raise HTTPException(422, "Couldn't hear that. Type your recap instead.")
     result = await services.read_recap(words)
+    # A second request can finish transcription while the first one is awaiting the provider.
+    if submission_id and key in receipts:
+        return receipts[key]
+    if receipts is not store.STATE.get("recap_receipts"):
+        raise HTTPException(409, "The demo was reset during this recap.")
     topic = result["topic"]
     store.STATE["topics"].insert(0, {"person_id": pid, "topic": topic, "at": datetime.now(store.tz())})
     store.STATE["next_brief"] = {**store.STATE.get("next_brief", {}), "text": result["next_brief"]}
@@ -124,7 +133,10 @@ async def recap(audio: UploadFile | None = File(None), text: str = Form(""), cal
                                "at": datetime.now(store.tz()).isoformat(), **result})
     broadcast("recap_done", {"person_id": pid, "topic": topic})
     broadcast("score_updated")
-    return {"topic": topic, "next_brief": result["next_brief"]}  # mood stays caretaker-only
+    reply = {"topic": topic, "next_brief": result["next_brief"]}  # mood stays caretaker-only
+    if submission_id:
+        receipts[key] = reply
+    return reply
 
 
 @router.post("/api/family/visit")

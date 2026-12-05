@@ -52,8 +52,11 @@ function Family({ token }: { token: string }) {
   const [me, setMe] = useState<CircleRow | null>(null)  // null = not loaded yet, so no "Your card"
   const [nudge, setNudge] = useState<Nudge | null>(null)  // null = no brief yet; window null = brief only
   const [error, setError] = useState('')
-  const [talked, setTalked] = useState(false)  // true after a real call, to ask for the recap
-  const [typed, setTyped] = useState('')
+  const draftKey = `penny-recap-${token}`
+  const [submission, setSubmission] = useState(() => sessionStorage.getItem(draftKey) ?? '')
+  const [typed, setTyped] = useState(() => sessionStorage.getItem(draftKey + '-text') ?? '')
+  const [sending, setSending] = useState(false)
+  const [recording, setRecording] = useState(false)
   const [saved, setSaved] = useState('')
   const [visitNote, setVisitNote] = useState('')  // '' = no visit tapped yet
   const [callState, setCallState] = useState<CallState>(mock ? 'off' : 'idle')
@@ -71,17 +74,32 @@ function Family({ token }: { token: string }) {
     if (mock) return
     const feed = new EventSource(`/api/events?token=${encodeURIComponent(token)}`)
     const refresh = () => load()
-    for (const name of ['nudge', 'score_updated']) feed.addEventListener(name, refresh)
+    for (const name of ['open', 'nudge', 'score_updated']) feed.addEventListener(name, refresh)
+    feed.addEventListener('call_ended', (event) => {
+      const ended = JSON.parse(event.data)
+      if (ended.talked && ended.person_id === token && sessionStorage.getItem(draftKey)
+          && !sessionStorage.getItem(draftKey + '-call')) sessionStorage.setItem(draftKey + '-call', ended.call_id)
+    })
     return () => feed.close()
-  }, [token])
+  }, [token, draftKey])
 
-  async function sendTyped() {
-    const form = new FormData()
-    form.append('text', typed)
-    const r = await fetch('/api/recap', { method: 'POST', headers: { 'X-Penny-Token': token }, body: form })
-    if (!r.ok) { setSaved('That didn’t go through. Try again.'); return }
-    setSaved('Saved. Thank you!')
-    setTyped('')
+  async function saveRecap(content: string | Blob) {
+    setSending(true)
+    setSaved('')
+    try {
+      await sendRecap(content, sessionStorage.getItem(draftKey + '-call') ?? '', submission)
+      sessionStorage.removeItem(draftKey)
+      sessionStorage.removeItem(draftKey + '-text')
+      sessionStorage.removeItem(draftKey + '-call')
+      setTyped('')
+      setSubmission('')
+      setSaved('Saved. Thank you!')
+    } catch {
+      if (typeof content !== 'string') throw new Error('Recap upload failed')
+      setSaved('That didn’t go through. Try again.')
+    } finally {
+      setSending(false)
+    }
   }
 
   useEffect(() => {
@@ -94,9 +112,15 @@ function Family({ token }: { token: string }) {
       setCaller(identity === 'grandpa' ? 'Grandpa' : identity.charAt(0).toUpperCase() + identity.slice(1))
       setCallState('ringing')
     })
-    let live = false  // only ask for a recap after a call that connected
-    const accepted = () => { live = true; setElapsed(0); setCallState('live') }
-    const ended = () => { if (live) { setTalked(true); setSaved('') } live = false; setCallState('idle') }
+    const accepted = () => {
+      const id = sessionStorage.getItem(draftKey) ?? crypto.randomUUID()
+      sessionStorage.setItem(draftKey, id)
+      setSubmission(id)
+      setSaved('')
+      setElapsed(0)
+      setCallState('live')
+    }
+    const ended = () => setCallState('idle')
     window.addEventListener('penny-call:accepted', accepted)
     window.addEventListener('penny-call:ended', ended)
     return () => {
@@ -104,7 +128,7 @@ function Family({ token }: { token: string }) {
       window.removeEventListener('penny-call:accepted', accepted)
       window.removeEventListener('penny-call:ended', ended)
     }
-  }, [token])
+  }, [token, draftKey])
 
   async function callGrandpa() {
     setCaller('Grandpa')
@@ -114,6 +138,7 @@ function Family({ token }: { token: string }) {
     } catch (e) {
       console.warn('penny-call: call failed', e)
       setCallState('idle')
+      setError('The call didn’t connect. Try again.')
     }
   }
 
@@ -155,7 +180,10 @@ function Family({ token }: { token: string }) {
       <section className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 rounded-3xl bg-penny-cream p-4 sm:p-6">
         <div className="space-y-3"><h2 className="text-xl font-bold">Record a five-second hello</h2>
           <p>Grandpa hears your voice before the call connects.</p>
-          <Recorder label="Record" seconds={5} onDone={async (audio) => { await uploadGreeting(audio) }} />
+          <Recorder label="Record" seconds={5} onDone={async (audio) => {
+            const { greeting_url } = await uploadGreeting(audio)
+            if (!greeting_url) return 'Demo recording complete. Record again in backend mode to save your hello.'
+          }} />
         </div>
         <button className="grid max-w-28 justify-items-center gap-1 rounded-3xl border border-[#d6c9ae] bg-penny-beige px-2 py-3 font-semibold disabled:opacity-60" disabled={callState === 'off'} onClick={() => void callGrandpa()}>
           <PennyBird mood="wave" className="w-20" />
@@ -170,16 +198,19 @@ function Family({ token }: { token: string }) {
           {visitNote && <p role="status">{visitNote}</p>}
         </div>
       </section>
-      {talked && <section className="space-y-3 rounded-3xl border border-[#d6c9ae] bg-penny-cream p-5">
+      {submission && <section className="space-y-3 rounded-3xl border border-[#d6c9ae] bg-penny-cream p-5">
         <h2 className="text-xl font-semibold">What did you talk about?</h2>
         <Recorder label="Record a recap" seconds={10}
-          onDone={async (audio) => { await sendRecap(audio, '') }} />
+          disabled={sending} onBusyChange={setRecording} onDone={saveRecap} />
         <label className="block">Or type it
-          <input className={input + ' mt-1 block'} value={typed} maxLength={500} onChange={(e) => setTyped(e.target.value)} />
+          <input className={input + ' mt-1 block'} value={typed} maxLength={500} disabled={sending} onChange={(e) => {
+            setTyped(e.target.value)
+            sessionStorage.setItem(draftKey + '-text', e.target.value)
+          }} />
         </label>
-        <button className={button} disabled={!typed.trim()} onClick={() => void sendTyped()}>Send</button>
-        {saved && <p role="status">{saved}</p>}
+        <button className={button} disabled={sending || recording || !typed.trim()} onClick={() => void saveRecap(typed)}>Send</button>
       </section>}
+      {saved && <p role="status">{saved}</p>}
       <section className="overflow-hidden rounded-3xl border border-[#d6c9ae] bg-penny-cream">
         <h2 className="border-b border-[#d6c9ae] px-4 py-3 font-hand text-4xl font-bold">Call history</h2>
         <ul className="divide-y divide-[#e4d9c3] px-4">

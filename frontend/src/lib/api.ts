@@ -77,7 +77,13 @@ export const twilioToken = () => call<{ token: string; identity: string }>('GET'
 
 // Family phone (Coder A)
 export const uploadGreeting = (audio: Blob) => call<{ greeting_url: string }>('POST', '/api/greeting', audioForm(audio), () => ({ greeting_url: '' }))
-export const sendRecap = (audio: Blob, callId: string) => call<{ topic: string; next_brief: string }>('POST', '/api/recap', audioForm(audio, { call_id: callId }), () => ({ topic: 'fishing', next_brief: 'Ask about fishing' }))
+export const sendRecap = (recap: Blob | string, callId: string, submissionId = '') => {
+  const form = typeof recap === 'string' ? new FormData() : audioForm(recap)
+  if (typeof recap === 'string') form.append('text', recap)
+  form.append('call_id', callId)
+  form.append('submission_id', submissionId)
+  return call<{ topic: string; next_brief: string }>('POST', '/api/recap', form, () => ({ topic: 'fishing', next_brief: 'Ask about fishing' }))
+}
 export const familyNudge = () => call<Nudge | null>('GET', '/api/family/nudge', null, mock.nudge)
 export const familyCircle = () => call<{ people: CircleRow[]; me: CircleRow | null }>('GET', '/api/family/circle', null,
   () => { const people = mock.circle(); return { people, me: people.find((p) => p.id === token) ?? null } })
