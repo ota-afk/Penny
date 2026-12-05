@@ -37,9 +37,9 @@ Auth (P): each person has a personal link token (`/family/<token>`, `/caretaker`
 | GET/POST/DELETE | `/api/schedule` (P) | caretaker | caretaker PIN | `{time, label, type, reminder_audio_url?}` | `{items}` |
 | GET | `/api/contacts` (P) | caretaker | caretaker PIN | — | `{people: [{id, name, relation, role, approved}]}`; PINs set with `PATCH /api/contacts/{id}` (P) |
 | GET | `/api/meds` | caretaker | caretaker PIN | — | `[{id, short_name, dose_text, times, photo_url, active}]` |
-| GET | `/api/meds/search` (Tier 2) | caretaker | caretaker PIN | `?q=` | ≤ 10 `{rxcui, name}` |
-| POST | `/api/meds` (Tier 2) | caretaker | caretaker PIN | `{rxcui, rxnorm_name, short_name, dose_text, times[], photo_url?, reminder_audio_url?, start_date}` | med |
-| PATCH | `/api/meds/{id}` (Tier 2) | caretaker | caretaker PIN | any of dose_text, times, photo_url, reminder_audio_url | med |
+| GET | `/api/meds/search` (Tier 2) | caretaker | caretaker PIN | `?q=` (≥ 3 letters) | ≤ 10 `{rxcui, name}`; `rxcui: null` = local fallback list (RxNorm down) |
+| POST | `/api/meds` (Tier 2) | caretaker | caretaker PIN | `{rxcui, rxnorm_name, short_name, dose_text, times[], photo_url?, reminder_audio_url?, start_date, refill_days?, pharmacy?: {name, phone}}`; unknown keys → 422 | med; one `med` schedule item per time |
+| PATCH | `/api/meds/{id}` (Tier 2) | caretaker | caretaker PIN | any of dose_text, times, photo_url, reminder_audio_url, refill_days, pharmacy | med; new times replace its schedule items |
 | POST | `/api/meds/{id}/stop` (Tier 2) | caretaker | caretaker PIN | — | med (`active: false`) |
 
 The Databricks Job writes pending nudges to a table; the backend polls it every 30 s (no endpoint: Free Edition can't call out).

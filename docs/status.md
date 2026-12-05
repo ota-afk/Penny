@@ -135,3 +135,6 @@ Everything from here down happens on Saturday.
 
 - Coder A phases 1+2: PIN gate, call status, greeting, nudge banner, primer, recap, screener fallback, help and alert calls (`raise_alert` is in).
   Tests, build and lint pass locally. Not yet tried on real phones, with ElevenLabs/Claude keys, or with the ElevenLabs screener agent.
+
+- Coder A Tier 2 (started before the 2:30 check, by decision): items 4 (I visited), 7 (alerts ring Rosa 16:00–22:00 via ROSA_PHONE), 1 (voice face cards), 6 (meds search/add/edit/stop, refill, pharmacy; dose history not built).
+  Tests, build and lint pass locally. Not tried live. Not built: 2, 3, 5, 8 and the item 7 handoff note.
