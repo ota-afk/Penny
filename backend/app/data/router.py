@@ -13,7 +13,7 @@ router = APIRouter(dependencies=[Depends(require_caretaker)])
 @router.post("/api/demo/reset")
 async def demo_reset():
     store.reset()
-    broadcast("score_updated")
+    broadcast("score_updated", {"reset": True})  # the tablet reloads, so face cards and recall start over
     return {"ok": True}
 
 

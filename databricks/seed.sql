@@ -33,8 +33,8 @@ DELETE FROM penny.demo.alerts;
 INSERT INTO penny.demo.people (id, name, role, relation, parent_id, memory_line, half_life, pin, greeting_url) VALUES
   ('grandpa', 'Grandpa', 'patient', NULL, NULL, NULL, NULL, NULL, NULL),
   ('lena', 'Lena', 'caretaker', 'your daughter', 'grandpa', 'Lena, your daughter, lives with you.', 30.0, '0000', NULL),
-  ('sam', 'Sam', 'family', 'your son', 'grandpa', 'Sam, your son, calls you every couple of days.', 8.0, '1111', '/uploads/greetings/sam.webm'),
-  ('maya', 'Maya', 'family', 'your granddaughter', 'lena', 'Maya, your granddaughter, was in her school play.', 2.0016, '2222', '/uploads/greetings/maya.webm'),
+  ('sam', 'Sam', 'family', 'your son', 'grandpa', 'Sam, your son, calls you every couple of days.', 8.0, '1111', '/voices/sam.mp3'),
+  ('maya', 'Maya', 'family', 'your granddaughter', 'lena', 'Maya, your granddaughter, was in her school play.', 2.0016, '2222', '/voices/maya.mp3'),
   ('theo', 'Theo', 'family', 'your grandson', 'sam', 'Theo, your grandson, loves fishing with you.', 1.332, '3333', NULL),
   ('rosa', 'Rosa', 'caretaker', 'your home aide', NULL, 'Rosa, your home aide, helps you in the evenings.', 8.0, '4444', NULL);
 

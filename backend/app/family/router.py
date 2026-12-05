@@ -122,6 +122,7 @@ async def recap(audio: UploadFile | None = File(None), text: str = Form(""), cal
     topic = result["topic"]
     store.STATE["topics"].insert(0, {"person_id": pid, "topic": topic, "at": datetime.now(store.tz())})
     store.STATE["next_brief"] = {**store.STATE.get("next_brief", {}), "text": result["next_brief"]}
+    store.STATE["mood"] = result["mood"]  # caretaker dashboard only; None = this recap gave no mood
     # Put the topic on this person's latest call so the tablet's notepad shows it.
     for calls in (store.STATE["calls"], store.STATE["calls_today"]):
         mine = [c for c in calls if c["person_id"] == pid and (not call_id or c.get("id") == call_id)]

@@ -1,4 +1,4 @@
-"""Meds in full (Tier 2 item 6): caretaker only, and the tablet's reminders follow add and stop."""
+"""Caretaker and tablet rules: meds in full (Tier 2 item 6), reminders, PINs, and who may post Grandpa's answers."""
 from datetime import datetime, timedelta
 
 import pytest
@@ -11,6 +11,7 @@ from app.main import app
 
 NEW_MED = {"rxnorm_name": "memantine 10 MG Oral Tablet", "short_name": "Memantine", "dose_text": "1 tablet",
            "times": ["09:00", "21:00"], "start_date": "2026-12-05"}
+TABLET = {"X-Penny-Token": "tablet"}  # Grandpa's Done, face card and recall answers count only from the tablet
 
 
 @pytest.fixture
@@ -56,7 +57,7 @@ def test_edit_keeps_taken_dose_and_its_reminder(lena, monkeypatch):
     morning = datetime.now(store.tz()).replace(hour=7, minute=0)
     store.STATE["now"] = morning
     vitamin = next(item for item in store.schedule_items() if item.get("med_id") == "vitamin")
-    lena.post("/api/tablet/done", json={"schedule_item_id": vitamin["id"]}).raise_for_status()
+    lena.post("/api/tablet/done", json={"schedule_item_id": vitamin["id"]}, headers=TABLET).raise_for_status()
 
     lena.patch("/api/meds/vitamin", json={"dose_text": "Test edit", "times": ["08:00", "21:00"]}).raise_for_status()
     morning_dose = next(item for item in store.schedule_items() if item.get("med_id") == "vitamin")
@@ -76,7 +77,7 @@ def test_future_med_stays_off_tablet_until_start_date(lena, monkeypatch):
     med = lena.post("/api/meds", json={**NEW_MED, "start_date": tomorrow.isoformat()}).json()
     reminder = next(item for item in store.schedule_items() if item.get("med_id") == med["id"])
     assert all(item["id"] != reminder["id"] for item in lena.get("/api/tablet/today").json()["items"])
-    assert lena.post("/api/tablet/done", json={"schedule_item_id": reminder["id"]}).status_code == 404
+    assert lena.post("/api/tablet/done", json={"schedule_item_id": reminder["id"]}, headers=TABLET).status_code == 404
     assert lena.post(f"/api/tablet/remind/{reminder['id']}").status_code == 404
     assert reminder in store.schedule_items(on=tomorrow)
 
@@ -84,3 +85,31 @@ def test_future_med_stays_off_tablet_until_start_date(lena, monkeypatch):
     monkeypatch.setattr(events, "record_alert", alerts.append)
     events.check_schedule(today.replace(hour=9, minute=31))
     assert all(med["short_name"] not in alert["message"] for alert in alerts)
+
+
+def test_tablet_answers_need_the_tablet_token():
+    store.reset()
+    client = TestClient(app)
+    answers = {"/api/facecards/result": {"person_id": "theo", "result": "free"},
+               "/api/tablet/recall": {"person_id": "theo", "result": "free"},
+               "/api/tablet/done": {"schedule_item_id": 0}}  # 0 = the 8:00 vitamin
+    for path, body in answers.items():
+        assert client.post(path, json=body).status_code == 401, path
+        assert client.post(path, json=body, headers=TABLET).is_success, path
+
+
+def test_free_slot_is_not_a_reminder_on_the_tablet(monkeypatch):
+    store.reset()
+    three_pm = store.STATE["now"].replace(hour=15, minute=0, second=0, microsecond=0)
+    store.STATE["now"] = three_pm  # reset at 3 pm, so no earlier pill counts as missed
+    shown = []
+    monkeypatch.setattr(events, "listeners", {object(): ("tablet", False)})
+    monkeypatch.setattr(events, "broadcast", lambda event, data: shown.append(data["label"]))
+    events.check_schedule(three_pm)  # "Free and usually alert": Theo's call window
+    events.check_schedule(three_pm.replace(hour=16))  # face cards: a real activity
+    assert shown == ["Face cards"]
+
+
+def test_two_people_cannot_share_a_pin(lena):
+    assert lena.patch("/api/contacts/theo", json={"pin": "1111"}).status_code == 409  # Sam's PIN
+    assert lena.patch("/api/contacts/theo", json={"pin": "3333"}).is_success  # keeping the same PIN is fine

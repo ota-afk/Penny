@@ -190,10 +190,12 @@ export default function TabletPage() {
     }
     const feed = new EventSource('/api/events?token=tablet')
     const refresh = () => { void onScoreUpdated() }
+    // Demo reset sends {reset: true}: start over, so face cards and the recall can run again (contracts §3).
+    const scores = (event: MessageEvent<string>) => { if (JSON.parse(event.data).reset) window.location.reload(); else refresh() }
     const reminder = (event: MessageEvent<string>) => onReminder(event)
     feed.addEventListener('open', refresh)
     feed.addEventListener('reminder', reminder)
-    feed.addEventListener('score_updated', refresh)
+    feed.addEventListener('score_updated', scores)
     const timer = window.setInterval(() => {
       setNow(new Date())
       void fetch('/api/health').catch(() => {})
@@ -202,7 +204,7 @@ export default function TabletPage() {
       window.clearInterval(timer)
       feed.removeEventListener('open', refresh)
       feed.removeEventListener('reminder', reminder)
-      feed.removeEventListener('score_updated', refresh)
+      feed.removeEventListener('score_updated', scores)
       feed.close()
     }
   }, [intro])

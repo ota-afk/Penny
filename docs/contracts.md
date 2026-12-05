@@ -62,7 +62,7 @@ One stream reaches every screen, so payloads never carry strength, half-life or 
 | `reminder` | backend scheduler | tablet | `{schedule_item_id, label, type, reminder_audio_url, text}` |
 | `call_ended` | backend (`/twilio/status`) | all | `{call_id, person_id, talked}` |
 | `recap_done` | backend (`/api/recap`) | all | `{person_id, topic}` |
-| `score_updated` | backend (face card, call, visit) | caretaker, family | `{}` (refetch scores / circle) |
+| `score_updated` | backend (face card, call, visit, demo reset) | caretaker, family, tablet | `{}` (refetch scores / circle); `{reset: true}` after demo reset (the tablet reloads) |
 | `alert` | backend | caretaker | `{type: "missed_dose"\|"scam"\|"help"\|"care_team", message}` |
 
 ## 4. Seed IDs (Twilio client identities use the same names)

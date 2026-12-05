@@ -209,6 +209,16 @@ def test_maya_sees_the_brief_from_theos_recap(client):
     assert r.json() == {"window": None, "brief": "Ask about fishing."}
 
 
+def test_recap_mood_reaches_the_caretaker(client, monkeypatch):
+    async def read_recap(words):
+        return {"topic": "fishing", "mood": "happy", "next_brief": "Ask about fishing"}
+
+    monkeypatch.setattr(services, "read_recap", read_recap)
+    client.post("/api/recap", data={"text": "We went fishing."}, headers={"X-Penny-Token": "theo"})
+    assert client.post("/api/caretaker/session", json={"token": "lena", "pin": "0000"}).is_success
+    assert client.get("/api/caretaker/today").json()["mood"] == "happy"
+
+
 def test_visit_resets_theos_clock_but_not_the_notepad(client):
     before = store.person("theo")["last_call_at"]
     assert client.post("/api/family/visit", headers={"X-Penny-Token": "theo"}).json() == {"ok": True}
@@ -265,5 +275,6 @@ def test_tier_one_demo_cycle(client, monkeypatch, tmp_path):
         assert next(p for p in circle["people"] if p["id"] == "theo")["status_label"] == "Knows you well"
         assert any(c["topic"] == "fishing" for c in client.get("/api/tablet/notepad").json()["entries"])
         old = store.person("theo")["half_life"]
-        assert client.post("/api/facecards/result", json={"person_id": "theo", "result": "cued"}).is_success
+        assert client.post("/api/facecards/result", json={"person_id": "theo", "result": "cued"},
+                           headers={"X-Penny-Token": "tablet"}).is_success
         assert store.person("theo")["half_life"] > old

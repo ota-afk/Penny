@@ -143,7 +143,8 @@ def check_schedule(now: datetime) -> None:
         hour, minute = map(int, item["time"].split(":"))
         due = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
         key = (day, item["id"])
-        if tablet_connected and due <= now < due + timedelta(minutes=2) and key not in announced:
+        # "free" is the family's call window for nudges, not something to remind Grandpa about.
+        if item["type"] != "free" and tablet_connected and due <= now < due + timedelta(minutes=2) and key not in announced:
             announced.add(key)
             announce_reminder(item)
         if item["type"] == "med" and due >= store.STATE["now"] and now >= due + timedelta(minutes=30) and key not in reports:

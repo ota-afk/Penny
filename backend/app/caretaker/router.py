@@ -119,6 +119,9 @@ async def set_pin(person_id: str, body: PinUpdate):
     p = store.person(person_id)
     if not p or p["role"] == "patient":
         raise HTTPException(404, "Contact not found.")
+    # Grandpa's phone line knows a caller only by PIN, so two people can't share one.
+    if any(other is not p and other.get("pin") == body.pin for other in store.STATE["people"]):
+        raise HTTPException(409, "Someone else already has that PIN.")
     p["pin"] = body.pin
     return {"ok": True}
 

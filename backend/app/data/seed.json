@@ -4,8 +4,8 @@
   "people": [
     {"id": "grandpa", "name": "Grandpa", "role": "patient", "relation": null, "parent_id": null, "story": "Lives at home with his daughter Lena; early to middle Alzheimer's; loves his old watch and fishing"},
     {"id": "lena", "name": "Lena", "role": "caretaker", "relation": "your daughter", "parent_id": "grandpa", "pin": "0000", "half_life_start": 30.0, "memory_line": "Lena, your daughter, lives with you.", "greeting_url": null},
-    {"id": "sam", "name": "Sam", "role": "family", "relation": "your son", "parent_id": "grandpa", "pin": "1111", "half_life_start": 1.0, "memory_line": "Sam, your son, calls you every couple of days.", "greeting_url": "/uploads/greetings/sam.webm"},
-    {"id": "maya", "name": "Maya", "role": "family", "relation": "your granddaughter", "parent_id": "lena", "pin": "2222", "half_life_start": 1.39, "memory_line": "Maya, your granddaughter, was in her school play.", "greeting_url": "/uploads/greetings/maya.webm"},
+    {"id": "sam", "name": "Sam", "role": "family", "relation": "your son", "parent_id": "grandpa", "pin": "1111", "half_life_start": 1.0, "memory_line": "Sam, your son, calls you every couple of days.", "greeting_url": "/voices/sam.mp3"},
+    {"id": "maya", "name": "Maya", "role": "family", "relation": "your granddaughter", "parent_id": "lena", "pin": "2222", "half_life_start": 1.39, "memory_line": "Maya, your granddaughter, was in her school play.", "greeting_url": "/voices/maya.mp3"},
     {"id": "theo", "name": "Theo", "role": "family", "relation": "your grandson", "parent_id": "sam", "pin": "3333", "half_life_start": 2.22, "memory_line": "Theo, your grandson, loves fishing with you.", "greeting_url": null},
     {"id": "rosa", "name": "Rosa", "role": "caretaker", "relation": "your home aide", "parent_id": null, "pin": "4444", "half_life_start": 8.0, "memory_line": "Rosa, your home aide, helps you in the evenings.", "greeting_url": null, "tier": 2, "shift": {"start": "16:00", "end": "22:00"}}
   ],

@@ -3,7 +3,7 @@ import re
 from datetime import datetime
 from typing import Literal
 
-from fastapi import APIRouter, File, Form, Header, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, UploadFile
 from pydantic import BaseModel
 
 from app import services
@@ -12,6 +12,14 @@ from app.events import broadcast, queue_databricks
 from app.family.router import _read_audio as read_audio  # same audio checks as greetings and recaps
 
 router = APIRouter()
+
+
+def tablet_only(x_penny_token: str = Header("")) -> None:
+    """Grandpa's answers (face cards, Done, recall) count only from the tablet, like the help button."""
+    # shortcut: "tablet" is a fixed word anyone can send, so this stops stray calls, not attackers;
+    # give the tablet a real secret token before real use.
+    if x_penny_token != "tablet":
+        raise HTTPException(401, "Only the tablet can do this.")
 
 
 @router.get("/api/tablet/today")
@@ -74,7 +82,7 @@ class FaceResult(BaseModel):
     result: Literal["free", "cued", "miss"]
 
 
-@router.post("/api/facecards/result")
+@router.post("/api/facecards/result", dependencies=[Depends(tablet_only)])
 async def facecards_result(body: FaceResult):
     p = store.person(body.person_id)
     if not p or p["role"] == "patient":
@@ -118,7 +126,7 @@ class RecallIn(BaseModel):
     result: Literal["free", "miss", "dont_remember"]
 
 
-@router.post("/api/tablet/recall")
+@router.post("/api/tablet/recall", dependencies=[Depends(tablet_only)])
 async def recall(body: RecallIn):
     p = store.person(body.person_id) if body.person_id else None
     if body.result != "dont_remember" and (not p or p["role"] == "patient"):
@@ -134,7 +142,7 @@ class DoneIn(BaseModel):
     schedule_item_id: int
 
 
-@router.post("/api/tablet/done")
+@router.post("/api/tablet/done", dependencies=[Depends(tablet_only)])
 async def done(body: DoneIn):
     today = datetime.now(store.tz()).date()
     item = next((i for i in store.schedule_items(on=today) if i["id"] == body.schedule_item_id), None)
