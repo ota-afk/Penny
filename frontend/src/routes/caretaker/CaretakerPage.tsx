@@ -184,7 +184,7 @@ export default function CaretakerPage() {
             <div>
               <p className="mb-3 text-sm font-medium text-penny-cream/90">{todayLabel}</p>
               <h1 className="max-w-xs text-4xl font-semibold leading-[1.03] tracking-tight sm:text-5xl lg:text-6xl">{signedIn ? 'Grandpa’s day' : 'Caretaker dashboard'}</h1>
-              {signedIn && <button onClick={() => setTab('today')} className="mt-5 inline-flex items-center gap-2 rounded-full border border-penny-cream/55 px-4 py-2 text-sm font-medium hover:bg-penny-cream/15 focus-visible:outline-2 focus-visible:outline-penny-cream"><Icon name="list" /> View today’s schedule</button>}
+              {signedIn && <button onClick={() => setTab('calendar')} className="mt-5 inline-flex items-center gap-2 rounded-full border border-penny-cream/55 px-4 py-2 text-sm font-medium hover:bg-penny-cream/15 focus-visible:outline-2 focus-visible:outline-penny-cream"><Icon name="list" /> View today’s schedule</button>}
             </div>
             <div className="relative mx-auto grid aspect-square w-full max-w-40 place-items-center sm:max-w-48 lg:max-w-56">
               <div aria-hidden="true" className="absolute inset-0 rounded-full border border-penny-cream/25 bg-penny-sage/25" />

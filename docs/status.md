@@ -72,7 +72,7 @@ Everything from here down happens on Saturday.
 
 9:45–11:00 data
 - [x] Run the table script and load the demo story seed (Carry: databricks/setup.sql, seed.py)
-- [ ] `v_priority` view; check Theo 0.82, Maya 0.44, Sam 0.02 in the SQL editor (Carry: score.py, tests/test_score.py)
+- [x] `v_priority` view; check Theo 0.82, Maya 0.44, Sam 0.02 in the SQL editor (2:40 reseed: Theo 0.82, Maya 0.44, Sam 0.01) (Carry: score.py, tests/test_score.py)
 - [x] Backend data layer with the Databricks SQL connector; Server-Sent Events channel; demo reset `POST /api/demo/reset` (Carry: databricks_sink.py, `seed.reset()`)
 
 11:00–12:30 tablet
