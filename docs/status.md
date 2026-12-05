@@ -113,13 +113,13 @@ Everything from here down happens on Saturday.
 | --- | --- | --- | --- |
 | 1 | Voice face cards: `POST /api/facecards/voice` transcribes the answer and matches the name or relation | A | `services.transcribe()`; match whole words, so "granddaughter" doesn't count as "daughter" |
 | 1 | Voice face cards: tablet records up to 5 seconds and sends it to A's endpoint; buttons stay as fallback | B (call-related, A may take) | Recorder.jsx with `seconds={5}` |
-| 2 | Score panel and memory map: live numbers next to the equation, two-week strength chart | B | Recharts chart in Caretaker.jsx, `/api/caretaker/history` |
+| 2 | ✅ Score panel and memory map: live numbers next to the equation, two-week strength chart | B | Recharts chart in Caretaker.jsx, `/api/caretaker/history` |
 | 3 | Lakebase: move the live app tables to Lakebase Postgres, keep appending events to Delta; stay on Delta if setup fails | B | none (prototype is SQLite + Delta copy) |
 | 4 | "I visited" button on the family page | A | `/api/family/visit` in main.py |
-| 4 | Simple nudge skipping (2 ignored in a row, skip 3 days) and the evening "Who visited today?" prompt | B | `skipping()`; **[decided]** reuse the built 7 pm "Who called today?" Recall screen for the visit prompt |
+| 4 | ✅ Simple nudge skipping (2 ignored in a row, skip 3 days) and the evening "Who visited today?" prompt | B | `skipping()`; **[decided]** reuse the built 7 pm "Who called today?" Recall screen for the visit prompt |
 | 5 | Caretaker calendar from fake data (with the designer's screen) | A | react-big-calendar `CalendarTab`; still needs refill dates, shifts and visits |
 | 6 | Meds in full: RxNorm search, add, edit, stop, refill date, pharmacy, dose history | A | `/api/meds*`, RxNorm with local fallback list; still needs refill date, pharmacy, dose-history view |
-| 7 | Two caretakers: Rosa's shifts, alerts to whoever is on shift, handoff note | B (alerts are call-related, A may take) | **[decided]** Rosa is a face card and is in Grandpa's circle; `raise_alert()` needs to pick the on-shift phone |
+| 7 | Two caretakers: Rosa's shifts, alerts to whoever is on shift, ✅ handoff note | B (alerts are call-related, A may take) | **[decided]** Rosa is a face card and is in Grandpa's circle; `raise_alert()` needs to pick the on-shift phone |
 | 8 | Music: a royalty-free track in the primer | B (primer is now A's) | none |
 
 ## Log
@@ -144,3 +144,8 @@ Everything from here down happens on Saturday.
 
 - Tablet and review fixes: voiced intro, two bottom buttons, date-aware recall and nudges, protected voice answers, medication start dates, and preserved dose status on edit.
   Backend regression tests and local Chromium checks passed. The installed tablet's speaker and live services still need a demo check.
+
+- Coder B Tier 2 (15:40–16:00): memory strength chart, nudge skipping, "Who visited today?" prompt, shift handoff note and databricks/genie_instructions.md work; 68 tests, build and lint pass, endpoints checked on a local server, nudge skip checked with a pinned clock.
+  Not checked: layouts in a browser (no headless browser on this machine). Genie space not created yet. Lakebase: designed, next to build; staying on Delta (LAKEBASE_URL not set).
+
+- Coder B → Coder A: new (P) rows in docs/contracts.md, all additive: `GET /api/caretaker/history`, `GET /api/tablet/visits`, `POST /api/caretaker/handoff`; added fields on `/api/nudges/run` (`reason`), `/api/caretaker/today` (`shift`, `handoff`, `?preview=true`, nudge `ignored_in_a_row`/`skipped_until`) and `/api/tablet/recall` (optional `kind`, default "call", so your code keeps working). seed.json: Lena now has a 07:00–16:00 shift; `on_shift_phone()` still falls back to CARETAKER_PHONE, so alert routing is unchanged.
