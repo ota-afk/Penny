@@ -159,6 +159,23 @@ def test_face_card_voice_matches_whole_words_only():
     assert not said_name("my granddaughter", lena)
 
 
+def test_face_card_voice_requires_tablet_before_transcribing(client, monkeypatch):
+    transcriptions = []
+
+    async def transcribe(data, filename):
+        transcriptions.append(filename)
+        return "Theo"
+
+    monkeypatch.setattr(services, "transcribe", transcribe)
+    upload = {"files": {"audio": ("recap.webm", b"recorded audio", "audio/webm")}, "data": {"person_id": "theo"}}
+    assert client.post("/api/facecards/voice", **upload).status_code == 401
+    assert client.post("/api/facecards/voice", headers={"X-Penny-Token": "theo"}, **upload).status_code == 401
+    assert transcriptions == []
+    response = client.post("/api/facecards/voice", headers={"X-Penny-Token": "tablet"}, **upload)
+    assert response.json() == {"matched": True}
+    assert transcriptions == ["facecard.webm"]
+
+
 def test_recap_parses_fenced_json():
     reply = '```json\n{"topic": "fishing", "mood": "happy", "next_brief": "Ask about fishing"}\n```'
     assert services.parse_recap(reply)["topic"] == "fishing"

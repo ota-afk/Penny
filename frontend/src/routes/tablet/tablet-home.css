@@ -1,3 +1,13 @@
+@media (prefers-reduced-motion: no-preference) {
+  .penny-intro { animation: penny-intro 2.8s ease both; }
+  .penny-intro [data-mood="wave"] .penny-bird-wing { animation-delay: .35s; }
+  @keyframes penny-intro {
+    0%, 12% { opacity: 0; }
+    25%, 81% { opacity: 1; }
+    100% { opacity: 0; }
+  }
+}
+
 .tablet-home { display:grid; height:100%; grid-template: auto minmax(0,1fr) / minmax(0,1.45fr) minmax(0,1fr); gap:.7rem 1.25rem }
 .tablet-welcome { grid-column:1/-1; display:flex; align-items:center; justify-content:space-between; border-bottom:2px solid #d6c9ae }
 .day-sheet,.home-note,.home-shortcuts button { border:2px solid #d6c9ae; border-radius:1.2rem; background-color:var(--color-penny-cream); padding:.65rem }

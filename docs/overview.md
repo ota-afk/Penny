@@ -16,7 +16,7 @@ Penny keeps a person with Alzheimer's connected to the people they love. It work
 ## Three sides
 | Side | Who | Device | How they get in |
 | --- | --- | --- | --- |
-| Patient | Grandpa | Samsung Galaxy Tab S10 FE+, Penny installed from Chrome and pinned | Always open, no login; tap "Start Penny" once for sound |
+| Patient | Grandpa | Samsung Galaxy Tab S10 FE+, Penny installed from Chrome and pinned | Always open, no login. Startup greeting fades into Today. |
 | Family | Kids, grandkids | Their own phone's browser | Personal link or QR code, plus their own PIN the first time |
 | Caretaker | Main caregiver (family member or paid aide) | Laptop or phone | Personal link plus a PIN |
 

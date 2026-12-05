@@ -8,7 +8,7 @@ from urllib.request import urlopen
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, UploadFile
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app import events
 from app.family.router import UPLOADS, _read_audio
@@ -66,8 +66,8 @@ async def schedule_add(body: ScheduleIn):
     return {"items": store.schedule_items()}
 
 
-def schedule_item(item_id: int) -> dict:
-    item = next((row for row in store.STATE["schedule"] if row["id"] == item_id), None)
+def schedule_item(item_id: int, on: date | None = None) -> dict:
+    item = next((row for row in store.schedule_items(on=on) if row["id"] == item_id), None)
     if item is None:
         raise HTTPException(404, "Schedule item not found.")
     return item
@@ -75,7 +75,7 @@ def schedule_item(item_id: int) -> dict:
 
 @private.post("/api/tablet/remind/{item_id}")
 async def remind_now(item_id: int):
-    item = schedule_item(item_id)
+    item = schedule_item(item_id, on=datetime.now(store.tz()).date())
     if not any(token == "tablet" for token, _ in events.listeners.values()):
         raise HTTPException(409, "Open Penny on the tablet first.")
     events.announce_reminder(item)
@@ -178,6 +178,13 @@ class MedChange(BaseModel):
     refill_days: int | None = Field(None, ge=0, le=365)
     pharmacy: Pharmacy | None = None
 
+    @field_validator("dose_text", "times")
+    @classmethod
+    def keep_required_values(cls, value):
+        if value is None:
+            raise ValueError("Provide a value or leave the field out.")
+        return value
+
 
 class MedIn(MedChange):
     rxcui: str | None = None  # None = picked from the local fallback list
@@ -197,15 +204,20 @@ def _med(med_id: str) -> dict:
 
 def _reschedule(med: dict) -> None:
     """One daily `med` schedule item per time; none once the med is stopped (the tablet stops reminding)."""
-    store.STATE["schedule"] = [i for i in store.STATE["schedule"] if i.get("med_id") != med["id"]]
-    for t in med["times"] if med["active"] else []:
-        store.STATE["schedule"].append({"id": store.STATE["next_schedule_id"], "time": t,
-                                        "label": med["short_name"], "type": "med", "med_id": med["id"]})
-        store.STATE["next_schedule_id"] += 1
+    previous = {item["time"]: item for item in store.STATE["schedule"] if item.get("med_id") == med["id"]}
+    schedule = [item for item in store.STATE["schedule"] if item.get("med_id") != med["id"]]
+    for time in dict.fromkeys(med["times"]) if med["active"] else ():
+        item = previous.get(time)
+        if item is None:
+            item = {"id": store.STATE["next_schedule_id"], "time": time,
+                    "label": med["short_name"], "type": "med", "med_id": med["id"]}
+            store.STATE["next_schedule_id"] += 1
+        schedule.append(item)
+    store.STATE["schedule"] = schedule
 
 
 @private.post("/api/meds")
-def med_add(body: MedIn):
+async def med_add(body: MedIn):
     med = {**body.model_dump(mode="json"), "id": f"med-{uuid4().hex[:8]}", "active": True}
     store.STATE["meds"].append(med)
     _reschedule(med)
@@ -213,7 +225,7 @@ def med_add(body: MedIn):
 
 
 @private.patch("/api/meds/{med_id}")
-def med_edit(med_id: str, body: MedChange):
+async def med_edit(med_id: str, body: MedChange):
     med = _med(med_id)
     change = body.model_dump(mode="json", exclude_unset=True)
     med.update(change)
@@ -223,7 +235,7 @@ def med_edit(med_id: str, body: MedChange):
 
 
 @private.post("/api/meds/{med_id}/stop")
-def med_stop(med_id: str):
+async def med_stop(med_id: str):
     """Inactive, future reminders removed; the med and its dose history stay."""
     med = _med(med_id)
     med["active"] = False

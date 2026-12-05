@@ -35,11 +35,12 @@ async def nudges_run():
             continue
         # The latest recap's brief (seed: "Ask about his watch"; after Theo's recap: fishing).
         brief = store.STATE.get("next_brief", {}).get("text") or "Ask about a favorite memory"
-        payload = {"person_id": pid, "window": f"{slot['time']}–{slot['end']}", "brief": brief}
         hour, minute = map(int, slot["end"].split(":"))
         window_end = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
         if window_end <= now:  # today's slot is over, so this is tomorrow's
             window_end += timedelta(days=1)
+        window = store.nudge_window(f"{slot['time']}–{slot['end']}", now, window_end)
+        payload = {"person_id": pid, "window": window, "brief": brief}
         nudges[pid] = {**payload, "at": now, "status": "pending", "window_end": window_end}
         broadcast("nudge", payload)
         return {"nudged": pid}

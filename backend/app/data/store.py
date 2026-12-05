@@ -5,7 +5,7 @@ POST /api/demo/reset calls reset(), which turns the seed's relative times ("12 d
 """
 import json
 import os
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -95,8 +95,20 @@ def person(pid: str) -> dict | None:
     return next((p for p in STATE.get("people", []) if p["id"] == pid), None)
 
 
-def schedule_items() -> list[dict]:
-    return sorted(STATE.get("schedule", []), key=lambda item: (item["time"], item["id"]))
+def schedule_items(on: date | None = None) -> list[dict]:
+    items = STATE.get("schedule", [])
+    if on is not None:
+        day = on.isoformat()
+        unavailable = {med["id"] for med in STATE.get("meds", [])
+                       if not med["active"] or (med.get("start_date") and med["start_date"] > day)}
+        items = [item for item in items if item.get("med_id") not in unavailable]
+    return sorted(items, key=lambda item: (item["time"], item["id"]))
+
+
+def nudge_window(hours: str, created_at: datetime, end: datetime) -> str:
+    if end.date() > created_at.date():
+        return f"{hours} on {end:%A, %B} {end.day}"
+    return hours
 
 
 def record_facecard(person_data: dict, result: str) -> None:

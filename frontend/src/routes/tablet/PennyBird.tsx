@@ -18,7 +18,7 @@ export default function PennyBird({ mood = 'idle', className = '', talking }: { 
 
   const happyEyes = mood === 'wave' || mood === 'happy' || mood === 'sleepy'
   return (
-    <div aria-hidden="true" className={'penny-bird ' + className} data-mood={mood} data-speaking={mood === 'talk' && (talking ?? speaking)}>
+    <div aria-hidden="true" className={'penny-bird ' + className} data-mood={mood} data-speaking={talking ?? (mood === 'talk' && speaking)}>
       <div className="penny-bird-puppet">
         <div className="penny-bird-wing">
           {mood !== 'wave' && <Layer name="wing-down" className="penny-wing-down" />}
@@ -35,7 +35,7 @@ export default function PennyBird({ mood = 'idle', className = '', talking }: { 
           <Layer name="eyes-happy" className={happyEyes ? '' : 'penny-blink'} />
           {mood === 'worried' && <Layer name="brows-worried" />}
           <Layer name="beak" className="penny-beak-closed" />
-          {mood === 'talk' && <Layer name="beak-open" className="penny-beak-open" />}
+          {(mood === 'talk' || talking) && <Layer name="beak-open" className="penny-beak-open" />}
           {mood === 'worried' ? <Layer name="sweat" /> : <Layer name="blush" />}
         </div>
         <Layer name="wing-side" />

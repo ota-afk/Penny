@@ -111,7 +111,8 @@ async def poll_nudges() -> None:
                 end = at.replace(hour=hour, minute=minute, second=0, microsecond=0)
                 if end <= at:  # the job picked tomorrow's slot (today's was over)
                     end += timedelta(days=1)
-                payload = {key: row[key] for key in ("person_id", "window", "brief")}
+                payload = {"person_id": row["person_id"], "brief": row["brief"],
+                           "window": store.nudge_window(row["window"], at, end)}
                 existing = store.STATE.setdefault("nudges", {}).get(row["person_id"])
                 if existing and existing["at"] >= at:
                     continue
@@ -138,7 +139,7 @@ def check_schedule(now: datetime) -> None:
     announced = store.STATE.setdefault("announced", set())
     reports = store.STATE["dose_reports"]
     tablet_connected = any(token == "tablet" for token, _ in listeners.values())
-    for item in store.schedule_items():
+    for item in store.schedule_items(on=now.date()):
         hour, minute = map(int, item["time"].split(":"))
         due = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
         key = (day, item["id"])

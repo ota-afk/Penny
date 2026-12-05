@@ -76,7 +76,7 @@ Everything from here down happens on Saturday.
 - [x] Backend data layer with the Databricks SQL connector; Server-Sent Events channel; demo reset `POST /api/demo/reset` (Carry: databricks_sink.py, `seed.reset()`)
 
 11:00–12:30 tablet
-- [ ] Install as an app from Chrome, Start Penny, bottom bar, "I need help" button on every screen (calls Coder A's alert endpoint)
+- [ ] Install as an app from Chrome, verify Penny's voiced startup greeting, Today and My family buttons, and "I need help" (calls Coder A's alert endpoint)
 - [x] Today timeline and server-driven reminders, with the 30-second tablet health ping
 - [ ] (Incoming call and primer: moved to Coder A, above)
 
@@ -91,7 +91,7 @@ Everything from here down happens on Saturday.
 - [ ] Genie space on the tables, with two questions ready to show (Carry: databricks/genie_instructions.md)
 
 ## Designer
-- [ ] 9:00–10:30 Grandpa's tablet: Start Penny, Today timeline, med reminder, call primer, face card, gentle miss screen, family tree and person page, notepad
+- [ ] 9:00–10:30 Grandpa's tablet: startup greeting, Today timeline, med reminder, call primer, face card, gentle miss screen, family tree and person page, notepad
 - [ ] 10:30–12:30 family phone: landing and PIN entry, greeting (5 s) and recap (10 s) recorders, nudge banner and brief, "Grandpa's circle", in-call screen
 - [ ] 1:00–2:30 caretaker dashboard: Today status, scores table and alerts list, schedule list, med list, contacts and PINs
 - [ ] 2:30–4:00 pitch: slides in order (problem, three ideas, demo, score equation, competitors, business model, roadmap), sourced statistics, QR card and app icon
@@ -141,3 +141,6 @@ Everything from here down happens on Saturday.
 
 - 2:15 Tier 1 check: ticked what passes tests or answers live on Render. Databricks tables and v_priority are live, but show Theo 0.36 / Maya 0.15 / Sam 0.01, not 0.82 / 0.44 / 0.02 (reseed before the demo).
   Not yet tried live: browser call to the tablet, Grandpa's number (PIN gate, screener), alert calls, recap with real keys, nudge Job. Render runs an older build; caretaker scores don't show half-life yet.
+
+- Tablet and review fixes: voiced intro, two bottom buttons, date-aware recall and nudges, protected voice answers, medication start dates, and preserved dose status on edit.
+  Backend regression tests and local Chromium checks passed. The installed tablet's speaker and live services still need a demo check.

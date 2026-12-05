@@ -150,7 +150,7 @@ function Family({ token }: { token: string }) {
       {error && <p role="alert" className="text-red-800">{error}</p>}
       <section className="space-y-2 rounded-3xl border border-[#d6c9ae] bg-penny-cream p-5 shadow-sm" aria-label="Call suggestion">
         <h2 className="text-2xl font-bold">{nudge || member?.status_label === 'Needs a call soon' ? 'Grandpa would love to hear from you' : member?.status_label === 'Could use a call' ? 'A good time to catch up' : 'Stay in touch with Grandpa'}</h2>
-        {nudge ? <><p className="font-semibold text-penny-olive">Call between {nudge.window}.</p><p>{nudge.brief}</p></> : <p>Penny will show a suggested call time here when one is available.</p>}
+        {nudge ? <>{nudge.window && <p className="font-semibold text-penny-olive">Call between {nudge.window}.</p>}<p>{nudge.brief}</p></> : <p>Penny will show a suggested call time here when one is available.</p>}
       </section>
       <section className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 rounded-3xl bg-penny-cream p-4 sm:p-6">
         <div className="space-y-3"><h2 className="text-xl font-bold">Record a five-second hello</h2>

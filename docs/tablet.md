@@ -1,12 +1,12 @@
 # Grandpa's tablet (mostly Coder B)
 
-Device: Samsung Galaxy Tab S10 FE+, Penny installed from Chrome and pinned. Always open, no login; tap "Start Penny" once for sound.
+Device: Samsung Galaxy Tab S10 FE+, Penny installed from Chrome and pinned. Always open, no login. Penny waves and says hi on startup. If Chrome blocks playback, tap "Hear Penny say hi" on the welcome screen.
 
 ## The 10 design rules (every screen Grandpa sees)
 1. One thing per screen. One question or one action, never two.
 2. Big. Body text around 28 px or larger, buttons around 80 px tall, faces shown large (test on the tablet).
 3. High contrast. Plain background, dark text, no small grey text.
-4. Nothing to navigate. No menus, scrolling, swiping, hidden gestures, or timers that rush him; nothing disappears before he acts. A fixed bottom bar has 3 big labeled buttons that never move or hide: "Today," "Calls today" and "My family."
+4. Nothing to navigate. No menus, scrolling, swiping, hidden gestures, or timers that rush him. The bottom bar has two big labeled buttons, "Today" and "My family." The "Who called today?" card on Today opens the notepad.
 5. Same layout every time. Date and time at the top, the main thing in the middle, the help button in the same corner.
 6. Words and faces, not icons. "Call Theo" with Theo's photo, never a phone symbol alone.
 7. Kind wording. Never "wrong" or "failed." After a miss: "This is Theo, your grandson."
@@ -15,7 +15,7 @@ Device: Samsung Galaxy Tab S10 FE+, Penny installed from Chrome and pinned. Alwa
 10. "I need help" is always on screen. Same spot, large. One tap calls the caretaker's phone through Twilio and alerts the dashboard.
 
 ## Screens
-- **Start Penny:** one big button, for sound.
+- **Startup greeting:** Penny waves, says "Hi, Grandpa!", and fades into the welcome screen. The bundled clip was synthesized with [Piper's LJ Speech voice](https://huggingface.co/rhasspy/piper-voices/blob/main/en/en_US/ljspeech/high/MODEL_CARD).
 - **Today timeline** with the help button and bottom bar; reminders at their time. A 30-second ping keeps Render awake.
 - **Med reminder:** pill photo, short name, big Done button; plays the caretaker's recorded reminder. The Done button is Grandpa's own report, not proof he took the pill. Penny never suggests or changes doses.
 - **Incoming call and primer (Coder A may build this):** primer for 5 seconds, then answer, using `penny-call.js`. Shows the caller's big photo, name and relation, topic line; plays the caller's own greeting. Calls answer automatically.
@@ -28,7 +28,7 @@ Device: Samsung Galaxy Tab S10 FE+, Penny installed from Chrome and pinned. Alwa
 - **Recall moment** (roadmap in the PDFs; [decided Fri] the prototype built it, keep it): 7:00 pm "Who called you today?" with 3 photo buttons (today's callers plus 1 or 2 who didn't) and "I don't remember." Right: "Yes! Sam called at 10:15. You talked about your watch." Else: "Sam called you at 10:15, your son. You talked about your watch." Logs to `recall_results` via `POST /api/tablet/recall`; not counted in the score.
 
 ## Designer screens (9:00–10:30)
-Start Penny · Today timeline with help button and bottom bar · med reminder · call primer · face card · gentle miss · family tree and person page · notepad.
+Startup greeting · Today timeline with help button and bottom bar · med reminder · call primer · face card · gentle miss · family tree and person page · notepad.
 
 ## Tier 2 on the tablet
 - Item 1 (Coder B): after "Who is this?", record up to 5 seconds and send it to `POST /api/facecards/voice`; the three buttons stay as the fallback.
@@ -36,7 +36,7 @@ Start Penny · Today timeline with help button and bottom bar · med reminder ·
 - Item 8: music before calls, a royalty-free track plays briefly in the primer.
 
 ## Time blocks (Coder B)
-11:00–12:30 tablet: install from Chrome, Start Penny, bottom bar, "I need help" (calls Coder A's alert endpoint), Today and reminders, incoming call primer. 1:00–2:30: face cards, nudge, family tree and person page.
+11:00–12:30 tablet: install from Chrome, startup greeting, bottom bar, "I need help" (calls Coder A's alert endpoint), Today and reminders, incoming call primer. 1:00–2:30: face cards, nudge, family tree and person page.
 Saturday morning: tablet volume at max; play a primer and a reminder in the noisy room.
 
 Source: Overview p.3–5, 20, 24–25; Tasks p.3, 6

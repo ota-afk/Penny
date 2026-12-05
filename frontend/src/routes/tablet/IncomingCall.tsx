@@ -1,5 +1,5 @@
 // Tablet's incoming call (Coder A, docs/tablet.md): registers as grandpa, shows and says who is calling
-// for 5 seconds, then answers by itself. Mounted by TabletPage once "Start Penny" is tapped (sound is allowed).
+// for 5 seconds, then answers by itself. Mounted after the greeting animation.
 // The primer: big photo, name, relation, last topic, and the caller's own recorded hello.
 import { useEffect, useState } from 'react'
 import PennyBird from './PennyBird'

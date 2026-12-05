@@ -3,7 +3,7 @@ import re
 from datetime import datetime
 from typing import Literal
 
-from fastapi import APIRouter, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, File, Form, Header, HTTPException, UploadFile
 from pydantic import BaseModel
 
 from app import services
@@ -17,7 +17,7 @@ router = APIRouter()
 @router.get("/api/tablet/today")
 def today():
     now = datetime.now(store.tz())
-    items = store.schedule_items()
+    items = store.schedule_items(on=now.date())
     current = next((item["id"] for item in reversed(items) if item["time"] <= now.strftime("%H:%M")), None)
     done = [item_id for (day, item_id), report in store.STATE["dose_reports"].items()
             if day == now.date().isoformat() and report["status"] == "taken"]
@@ -97,8 +97,10 @@ def said_name(words: str, person: dict) -> bool:
 
 
 @router.post("/api/facecards/voice")
-async def facecards_voice(audio: UploadFile = File(...), person_id: str = Form(...)):
+async def facecards_voice(audio: UploadFile = File(...), person_id: str = Form(...), x_penny_token: str = Header("")):
     """Tier 2 item 1: Grandpa says who it is; a match counts as free. No match -> the buttons stay."""
+    if x_penny_token != "tablet":
+        raise HTTPException(401, "Only the tablet can submit voice answers.")
     p = store.person(person_id)
     if not p or p["role"] == "patient":
         raise HTTPException(404, "Face card not found.")
@@ -134,10 +136,11 @@ class DoneIn(BaseModel):
 
 @router.post("/api/tablet/done")
 async def done(body: DoneIn):
-    item = next((i for i in store.schedule_items() if i["id"] == body.schedule_item_id), None)
+    today = datetime.now(store.tz()).date()
+    item = next((i for i in store.schedule_items(on=today) if i["id"] == body.schedule_item_id), None)
     if not item or item["type"] != "med":
         raise HTTPException(404, "Medication reminder not found.")
-    day = datetime.now(store.tz()).date().isoformat()
+    day = today.isoformat()
     reports = store.STATE["dose_reports"]
     key = (day, item["id"])
     if reports.get(key, {}).get("status") == "taken":

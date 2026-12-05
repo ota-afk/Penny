@@ -1,5 +1,5 @@
 import './tablet-home.css'
-import { useEffect, useEffectEvent, useState } from 'react'
+import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import {
   alertHelp, faceCardVoice, setToken, notepad, personPage, tree,
   type FaceCard, type FaceResult, type NotepadEntry, type PersonPage, type RecallResult, type ScheduleItem, type TreePerson,
@@ -65,7 +65,10 @@ function displayTime(time: string) {
 export default function TabletPage() {
   const [data, setData] = useState<TabletSchedule>()
   const [error, setError] = useState(false)
-  const [started, setStarted] = useState(false)
+  const [intro, setIntro] = useState(true)
+  const [greetingPlaying, setGreetingPlaying] = useState(false)
+  const [greetingNeedsTap, setGreetingNeedsTap] = useState(false)
+  const greeting = useRef<HTMLAudioElement | null>(null)
   const [tab, setTab] = useState<'Today' | 'Calls today' | 'My family'>('Today')
   const [now, setNow] = useState(() => new Date())
   const [entries, setEntries] = useState<NotepadEntry[]>([])
@@ -76,15 +79,48 @@ export default function TabletPage() {
   const [dismissed, setDismissed] = useState<number[]>([])
   const [feedback, setFeedback] = useState('')
   const [busy, setBusy] = useState(false)
-  // Null = not answered yet. Once set, the quiz shows this praise and its Start button turns into Done.
-  const [recallReply, setRecallReply] = useState<{ title: string; text: string } | null>(null)
+  const [voiceBusy, setVoiceBusy] = useState(false)
+  const [lastRecall, setLastRecall] = useState<{ date: string; title: string; text: string } | null>(null)
+  const recallReply = lastRecall?.date === now.toDateString() ? lastRecall : null
   // Mock mode gets a fixed cold day so the demo shows the tip without network.
   const [weather, setWeather] = useState<Weather | null>(() => import.meta.env.VITE_USE_MOCK === 'true' ? { high: 34, low: 22 } : null)
   const [finishedPictures, setFinishedPictures] = useState(false)
-  const [recalling, setRecalling] = useState(false)
+  const [recallDay, setRecallDay] = useState<string | null>(null)
+  const recalling = recallDay === now.toDateString()
   const card = cards[0]
   const [reminders, setReminders] = useState<Reminder[]>([])
   const activeReminder = reminders[0]
+
+  function playGreeting() {
+    const audio = greeting.current
+    if (!audio) return
+    void audio.play().catch(() => {
+      if (greeting.current === audio) setGreetingNeedsTap(true)
+    })
+  }
+
+  useEffect(() => {
+    const audio = new Audio('/penny-hello.wav')
+    audio.preload = 'auto'
+    greeting.current = audio
+    const played = () => { setGreetingPlaying(true); setGreetingNeedsTap(false) }
+    const ended = () => setGreetingPlaying(false)
+    audio.addEventListener('playing', played)
+    audio.addEventListener('ended', ended)
+    audio.addEventListener('pause', ended)
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    const helloTimer = window.setTimeout(playGreeting, reducedMotion ? 0 : 550)
+    const introTimer = window.setTimeout(() => setIntro(false), reducedMotion ? 1700 : 2800)
+    return () => {
+      greeting.current = null
+      window.clearTimeout(helloTimer)
+      window.clearTimeout(introTimer)
+      audio.removeEventListener('playing', played)
+      audio.removeEventListener('ended', ended)
+      audio.removeEventListener('pause', ended)
+      audio.pause()
+    }
+  }, [])
 
   // shortcut: fetched once when the page opens, so a tablet left on past midnight keeps yesterday's weather; refetch on date change if that matters.
   useEffect(() => {
@@ -110,18 +146,20 @@ export default function TabletPage() {
     setCards((await tabletRequest<{ cards: FaceCard[] }>('/api/facecards/next')).cards)
     setStage('ask')
     setPerson(null)
-    setRecalling(false)
+    setRecallDay(null)
     setTab('Today')
   }
 
   async function openRecall() {
-    if (recallReply) return
+    const openedAt = new Date()
+    if (lastRecall?.date === openedAt.toDateString()) return
     const [calls, family] = await Promise.all([notepad(), tree()])
     setEntries(calls.entries)
     setPeople(family.people)
     setCards([])
     setPerson(null)
-    setRecalling(true)
+    setNow(openedAt)
+    setRecallDay(openedAt.toDateString())
     setTab('Today')
   }
 
@@ -155,7 +193,7 @@ export default function TabletPage() {
   })
 
   useEffect(() => {
-    if (!started) return
+    if (intro) return
     setToken('tablet')
     const feed = new EventSource('/api/events?token=tablet')
     const refresh = () => { void onScoreUpdated() }
@@ -174,7 +212,7 @@ export default function TabletPage() {
       feed.removeEventListener('score_updated', refresh)
       feed.close()
     }
-  }, [started])
+  }, [intro])
 
   useEffect(() => {
     if (!activeReminder) return
@@ -230,7 +268,7 @@ export default function TabletPage() {
       if (next === 'Today') { await refreshSchedule(); setEntries((await notepad()).entries) }
       setPerson(null)
       setCards([])
-      setRecalling(false)
+      setRecallDay(null)
       setTab(next)
     })
   }
@@ -244,7 +282,7 @@ export default function TabletPage() {
   }
 
   function answer(result: FaceResult) {
-    if (!card) return
+    if (!card || voiceBusy) return
     void act(async () => {
       await tabletRequest('/api/facecards/result', { person_id: card.person_id, result })
       setStage('reveal')
@@ -256,20 +294,31 @@ export default function TabletPage() {
       // caller = the tapped person's call today; undefined means they didn't call (or "I don't remember").
       const caller = entries.find((entry) => entry.person_id === id)
       const result: RecallResult = id === null ? 'dont_remember' : caller ? 'free' : 'miss'
+      const date = new Date().toDateString()
       await tabletRequest('/api/tablet/recall', { person_id: id, result })
       // Wording from docs/tablet.md "Recall moment"; a miss stays kind (design rule 7), never "wrong".
       const shown = caller ?? entries[0]
       const relation = people.find((p) => p.id === shown?.person_id)?.relation
       const topic = shown?.topic ? ` You talked about ${shown.topic}.` : ''
-      setRecallReply(!shown ? { title: 'That’s okay.', text: 'There were no calls today.' }
+      const reply = !shown ? { title: 'That’s okay.', text: 'There were no calls today.' }
         : caller ? { title: 'Good job!!', text: `${caller.name} called at ${caller.time}.${topic}` }
-        : { title: 'That’s okay.', text: `${shown.name} called you at ${shown.time}${relation ? `, ${relation}` : ''}.${topic}` })
+        : { title: 'That’s okay.', text: `${shown.name} called you at ${shown.time}${relation ? `, ${relation}` : ''}.${topic}` }
+      setLastRecall({ date, ...reply })
     })
   }
 
+  if (intro) return (
+    <main className="grid h-dvh place-items-center overflow-hidden bg-penny-beige font-tablet text-penny-ink">
+      <div className="penny-intro flex flex-col items-center gap-3 text-center">
+        <PennyBird mood="wave" talking={greetingPlaying} className="w-[min(52vw,38dvh,300px)]" />
+        <p className="font-hand text-4xl font-bold sm:text-6xl">Hi, Grandpa!</p>
+      </div>
+    </main>
+  )
+
   return (
     <main className="penny-tablet flex h-dvh select-none flex-col overflow-hidden bg-penny-beige font-tablet text-[28px] text-penny-ink">
-      {started && <IncomingCall />}
+      <IncomingCall />
       <header className="flex items-center justify-between gap-4 px-4 pb-2 pt-4 sm:px-10 sm:pt-6">
         <div><div className="text-2xl font-bold sm:text-4xl">{now.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}</div>
           <div className="text-xl text-stone-700 sm:text-3xl">{now.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}</div>
@@ -284,13 +333,8 @@ export default function TabletPage() {
       <section className="relative min-h-0 flex-1 overflow-hidden px-4 py-4 sm:px-10">
         {error && <p role="alert" className="rounded-2xl bg-penny-blush p-3 text-penny-rose">Today’s schedule couldn’t load.</p>}
         {feedback && <p role="status" className="rounded-2xl bg-penny-blush p-3">{feedback}</p>}
-        <div key={!started ? 'start' : activeReminder ? activeReminder.schedule_item_id : card ? card.person_id : person ? person.id : recalling ? 'recall' : tab} className="penny-enter h-full">
-        {!started ? <div className="flex h-full flex-col items-center justify-center gap-5 text-center sm:gap-8">
-          <div className="flex items-end gap-6"><PennyBird mood="wave" className="w-32 sm:w-[300px]" /><img className="mb-4 h-16 w-auto object-contain sm:h-36" src="/brand/logo.png" alt="Penny" /></div>
-          <button className="rounded-3xl bg-penny-olive px-8 py-5 text-3xl font-bold text-white shadow-lg active:scale-95 sm:px-16 sm:py-8 sm:text-5xl" onClick={() => { setStarted(true); if ('speechSynthesis' in window) window.speechSynthesis.speak(new SpeechSynthesisUtterance('Hello, Grandpa.')) }}>Start Penny</button>
-          <p className="text-xl text-stone-600 sm:text-2xl">Tap once so Penny can talk out loud.</p>
-        </div>
-        : activeReminder ? <div className="flex h-full flex-col items-center justify-center gap-5 text-center">
+        <div key={activeReminder ? activeReminder.schedule_item_id : card ? card.person_id : person ? person.id : recalling ? 'recall' : tab} className="penny-enter h-full">
+        {activeReminder ? <div className="flex h-full flex-col items-center justify-center gap-5 text-center">
           <PennyBird mood="talk" className="w-36 sm:w-48" />
           <h1 className="max-w-4xl text-4xl font-bold sm:text-6xl">{activeReminder.text}</h1>
           <p className="text-stone-700 sm:text-4xl">{activeReminder.label}</p>
@@ -318,11 +362,13 @@ export default function TabletPage() {
             <button className={primary} onClick={() => { setCards(cards.slice(1)); setStage('ask'); if (cards.length === 1) setFinishedPictures(true) }}>{cards.length > 1 ? 'Next picture' : 'Back to Today'}</button>
           </> : <div className="flex flex-wrap justify-center gap-4">
             {/* Tier 2 item 1: say the name; a match is saved as free on the server. The buttons stay as fallback. */}
-            {stage === 'free' && <Recorder label="Say it" seconds={5} onDone={async (audio) => {
-              if ((await faceCardVoice(audio, card.person_id)).matched) setStage('reveal')
+            {stage === 'free' && <Recorder label="Say it" seconds={5} disabled={busy} onBusyChange={setVoiceBusy} onDone={async (audio, signal) => {
+              const { matched } = await faceCardVoice(audio, card.person_id)
+              if (!signal.aborted && matched) setStage('reveal')
+              if (!matched) return 'Try saying the name again or tap a button below.'
             }} />}
-            <button className={primary} disabled={busy} onClick={() => answer(stage)}>I got it</button>
-            <button className={button} disabled={busy} onClick={() => answer('miss')}>Show me</button>
+            <button className={primary} disabled={busy || voiceBusy} onClick={() => answer(stage)}>I got it</button>
+            <button className={button} disabled={busy || voiceBusy} onClick={() => answer('miss')}>Show me</button>
           </div>}
           </div>
         </div> : person ? <div className="flex h-full flex-col items-center justify-center gap-6 sm:flex-row sm:gap-14">
@@ -376,7 +422,10 @@ export default function TabletPage() {
               </button></li>)}</ul>}
           </div>
         </div> : <div className="tablet-home">
-          <div className="tablet-welcome"><h1 className="font-hand text-4xl font-bold sm:text-5xl">Welcome, Grandpa</h1><PennyBird mood="wave" className="w-14 sm:w-20" /></div>
+          <div className="tablet-welcome gap-2"><h1 className="font-hand text-4xl font-bold sm:text-5xl">Welcome, Grandpa</h1>
+            {greetingNeedsTap ? <button className="min-h-12 rounded-xl bg-penny-cream px-3 text-base font-bold focus-visible:outline-2 sm:text-xl" onClick={playGreeting}>Hear Penny say hi</button>
+              : <PennyBird mood="wave" talking={greetingPlaying} className="w-14 sm:w-20" />}
+          </div>
           <section className="day-sheet"><h2 className="text-2xl font-bold">Your day</h2>
           <ul className="grid min-h-0 flex-1 grid-rows-9 gap-1.5">{data?.items.map((i) => {
             const done = data.done_item_ids.includes(i.id) || dismissed.includes(i.id)
@@ -404,9 +453,9 @@ export default function TabletPage() {
         </div>
       </section>
 
-      {started && !activeReminder && <nav aria-label="Tablet sections" className="flex gap-2 px-4 pb-4 pt-2 sm:gap-5 sm:px-10 sm:pb-6">
-        {(['Today', 'Calls today', 'My family'] as const).map((name) => {
-          const active = (recalling ? 'Calls today' : person ? 'My family' : tab) === name
+      {!activeReminder && <nav aria-label="Tablet sections" className="flex gap-2 px-4 pb-4 pt-2 sm:gap-5 sm:px-10 sm:pb-6">
+        {(['Today', 'My family'] as const).map((name) => {
+          const active = (tab === 'My family' ? 'My family' : 'Today') === name
           return <button className={'flex-1 rounded-2xl border-4 py-3 text-xl font-bold sm:py-6 sm:text-3xl ' + (active ? 'border-penny-olive bg-penny-olive text-white' : 'border-[#d6c9ae] bg-penny-cream')} key={name} disabled={busy} aria-pressed={active} onClick={() => navigate(name)}>{name}</button>
         })}
       </nav>}
