@@ -20,9 +20,9 @@ async def demo_reset():
 @router.post("/api/nudges/run")
 async def nudges_run():
     now = datetime.now(store.tz())
-    slot = next((item for item in store.schedule_items()
-                 if item["type"] == "free" and item.get("end")
-                 and item["end"] > now.strftime("%H:%M")), None)
+    free = [item for item in store.schedule_items() if item["type"] == "free" and item.get("end")]
+    # Today's next free slot; after the last one ends, offer the first one again (tomorrow).
+    slot = next((item for item in free if item["end"] > now.strftime("%H:%M")), free[0] if free else None)
     if not slot:
         return {"nudged": None}
     nudges = store.STATE.setdefault("nudges", {})
@@ -33,13 +33,13 @@ async def nudges_run():
             continue
         if pid in nudges and nudges[pid]["at"] >= recent:
             continue
-        topic = next(iter(store.STATE["topics"]), None)
-        brief = f"Ask about {topic['topic']}" if topic else "Ask about a favorite memory"
-        if topic and topic["topic"] == "your watch":
-            brief = store.STATE["next_brief"]["text"]
+        # The latest recap's brief (seed: "Ask about his watch"; after Theo's recap: fishing).
+        brief = store.STATE.get("next_brief", {}).get("text") or "Ask about a favorite memory"
         payload = {"person_id": pid, "window": f"{slot['time']}–{slot['end']}", "brief": brief}
         hour, minute = map(int, slot["end"].split(":"))
         window_end = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
+        if window_end <= now:  # today's slot is over, so this is tomorrow's
+            window_end += timedelta(days=1)
         nudges[pid] = {**payload, "at": now, "status": "pending", "window_end": window_end}
         broadcast("nudge", payload)
         return {"nudged": pid}

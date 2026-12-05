@@ -4,8 +4,9 @@ INSERT INTO penny.demo.nudges
 WITH next_slot AS (
   SELECT time_of_day, end_time
   FROM penny.demo.schedule_items
-  WHERE type = 'free' AND end_time > date_format(from_utc_timestamp(current_timestamp(), 'America/Los_Angeles'), 'HH:mm')
-  ORDER BY time_of_day
+  WHERE type = 'free'
+  -- Slots still ahead today sort first (false < true); after the last one ends, offer the first (tomorrow).
+  ORDER BY end_time <= date_format(from_utc_timestamp(current_timestamp(), 'America/Los_Angeles'), 'HH:mm'), time_of_day
   LIMIT 1
 ), latest_topic AS (
   SELECT first(topic) AS topic FROM (

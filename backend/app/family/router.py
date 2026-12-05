@@ -58,8 +58,8 @@ def check_pin(body: PinIn):
 
 
 @router.get("/api/family/circle")
-def family_circle():
-    """Words only: label and last call, never numbers (docs/family.md)."""
+def family_circle(x_penny_token: str = Header("")):
+    """Words only: label and last call, never numbers (docs/family.md). me = the caller's own row."""
     by_id = {r["id"]: r for r in store.scores()}
     people = []
     for p in store.STATE.get("people", []):
@@ -69,17 +69,23 @@ def family_circle():
         people.append({"id": p["id"], "name": p["name"], "photo_url": None, "relation": p["relation"],
                        "status_label": s["label"], "last_call_days": int(s["days_since_call"]),
                        "called_this_week": s["days_since_call"] < 7})
-    return {"people": people}
+    # None = the token isn't a circle member (e.g. no token), so there is no "Your card".
+    return {"people": people, "me": next((p for p in people if p["id"] == x_penny_token), None)}
 
 
 @router.get("/api/family/nudge")
 def family_nudge(x_penny_token: str = Header("")):
-    """None = no open nudge for this person right now."""
+    """The latest caller brief for everyone; window only while this person has an open nudge.
+
+    Maya's priority stays under the 0.5 nudge line, so she sees the brief without a nudge banner.
+    None = no brief at all yet.
+    """
     pid = _caller(x_penny_token)["id"]
     nudge = store.STATE.get("nudges", {}).get(pid)
-    if not nudge or nudge["status"] != "pending" or nudge["window_end"] <= datetime.now(store.tz()):
-        return None
-    return {"window": nudge["window"], "brief": nudge["brief"]}
+    if nudge and nudge["status"] == "pending" and nudge["window_end"] > datetime.now(store.tz()):
+        return {"window": nudge["window"], "brief": nudge["brief"]}
+    brief = store.STATE.get("next_brief", {}).get("text")
+    return {"window": None, "brief": brief} if brief else None
 
 
 @router.post("/api/greeting")
@@ -116,7 +122,7 @@ async def recap(audio: UploadFile | None = File(None), text: str = Form(""), cal
         mine = [c for c in calls if c["person_id"] == pid and (not call_id or c.get("id") == call_id)]
         if mine:
             mine[-1]["topic"] = topic
-    queue_databricks("recap", {"person_id": pid, **result})
+    queue_databricks("recap", {"person_id": pid, "call_id": call_id or None, **result})
     broadcast("recap_done", {"person_id": pid, "topic": topic})
     broadcast("score_updated")
     return {"topic": topic, "next_brief": result["next_brief"]}  # mood stays caretaker-only

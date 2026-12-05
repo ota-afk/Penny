@@ -22,7 +22,7 @@ FastAPI side: `async def recap(audio: UploadFile = File(...))`, then `await audi
 ## Screener agent (built in the ElevenLabs dashboard, not in code)
 1. Create an Agent. **First message**, exactly: "You've reached Grandpa's line. This call is answered by an automated assistant."
 2. **System prompt:** take a message (name, reason, callback number); never connect the caller or promise to; never share Grandpa's details; if you hear money, urgency, secrecy or gift cards, call the `flag` tool with category `scam`; doctor or pharmacy → `care team`; otherwise `other`.
-3. **Server (webhook) tool `flag`:** POST to `{PUBLIC_URL}/api/screener/flag` (PROPOSED path) with body `{category, caller, summary}`; it writes `screened_calls` and raises the caretaker alert.
+3. **Server (webhook) tool `flag`:** POST to `{PUBLIC_URL}/api/screener/flag` (PROPOSED path) with body `{category, caller, summary}` and header `X-Penny-Secret: <SCREENER_SECRET>` (same value in Render; empty → 503, wrong → 401); it writes `screened_calls` and raises the caretaker alert.
 4. **Phone:** either import the Twilio number into the agent (Phone Numbers → Twilio: number, Account SID, auth token; SDK: `client.conversational_ai.phone_numbers.create(request={"provider": "twilio", ...})`), or keep the number on our PIN gate and `<Dial>` the agent's number when no PIN is entered (prototype: `ELEVENLABS_AGENT_NUMBER`). The second keeps the PIN gate in our code; pick at 9:45.
 
 ## Gotchas

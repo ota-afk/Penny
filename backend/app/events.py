@@ -109,6 +109,8 @@ async def poll_nudges() -> None:
                 at = row["created_at"].astimezone(store.tz())
                 hour, minute = map(int, row["window_end"].split(":"))
                 end = at.replace(hour=hour, minute=minute, second=0, microsecond=0)
+                if end <= at:  # the job picked tomorrow's slot (today's was over)
+                    end += timedelta(days=1)
                 payload = {key: row[key] for key in ("person_id", "window", "brief")}
                 existing = store.STATE.setdefault("nudges", {}).get(row["person_id"])
                 if existing and existing["at"] >= at:

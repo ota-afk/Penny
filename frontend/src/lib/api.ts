@@ -8,7 +8,8 @@ const USE_MOCK = import.meta.env.VITE_USE_MOCK === 'true'
 export type FaceResult = 'free' | 'cued' | 'miss'
 export type RecallResult = 'free' | 'miss' | 'dont_remember'
 export interface Me { id: string; role: string; name: string }
-export interface Nudge { window: string; brief: string }
+// window null = no open nudge for this person, only the latest caller brief.
+export interface Nudge { window: string | null; brief: string }
 export interface CircleRow {
   id: string; name: string; photo_url: string | null; relation: string | null
   status_label: string; last_call_days: number; called_this_week: boolean
@@ -71,7 +72,8 @@ export const twilioToken = () => call<{ token: string; identity: string }>('GET'
 export const uploadGreeting = (audio: Blob) => call<{ greeting_url: string }>('POST', '/api/greeting', audioForm(audio), () => ({ greeting_url: '' }))
 export const sendRecap = (audio: Blob, callId: string) => call<{ topic: string; next_brief: string }>('POST', '/api/recap', audioForm(audio, { call_id: callId }), () => ({ topic: 'fishing', next_brief: 'Ask about fishing' }))
 export const familyNudge = () => call<Nudge | null>('GET', '/api/family/nudge', null, mock.nudge)
-export const familyCircle = () => call<{ people: CircleRow[] }>('GET', '/api/family/circle', null, () => ({ people: mock.circle() }))
+export const familyCircle = () => call<{ people: CircleRow[]; me: CircleRow | null }>('GET', '/api/family/circle', null,
+  () => { const people = mock.circle(); return { people, me: people.find((p) => p.id === token) ?? null } })
 export const familyVisit = () => call('POST', '/api/family/visit', null, () => ok)
 
 // Tablet (Coder B; incoming call and primer: Coder A)

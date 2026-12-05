@@ -31,6 +31,18 @@ def append_event(event: str, data: dict) -> None:
             )
             cur.execute("UPDATE penny.demo.people SET half_life = :half_life WHERE id = :person",
                         {"half_life": data["half_life"], "person": data["person_id"]})
+        if event == "recap":
+            # The job's next brief reads the latest row of topics (databricks/nudge_job.sql).
+            params = {"call": data.get("call_id"), "person": data["person_id"], "topic": data["topic"]}
+            cur.execute("INSERT INTO penny.demo.topics (person_id, topic, call_id, created_at) "
+                        "VALUES (:person, :topic, :call, current_timestamp())", params)
+            cur.execute("INSERT INTO penny.demo.recaps (call_id, person_id, topic, mood, next_brief, created_at) "
+                        "VALUES (:call, :person, :topic, :mood, :brief, current_timestamp())",
+                        {**params, "mood": data.get("mood"), "brief": data.get("next_brief")})
+        if event == "screened_call":
+            cur.execute("INSERT INTO penny.demo.screened_calls (caller, category, summary, created_at) "
+                        "VALUES (:caller, :category, :summary, CAST(:at AS TIMESTAMP))",
+                        {k: data[k] for k in ("caller", "category", "summary", "at")})
         if event == "nudge" and data.get("warehouse_id"):
             cur.execute("UPDATE penny.demo.nudges SET status = :status WHERE id = :id AND status = 'sent'",
                         {"status": data["status"], "id": data["warehouse_id"]})

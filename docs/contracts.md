@@ -20,8 +20,8 @@ Auth (P): each person has a personal link token (`/family/<token>`, `/caretaker`
 | POST | `/api/alerts/help` (P) | tablet "I need help" | tablet | — | `{ok}`; alert call to the caretaker |
 | POST | `/api/greeting` | family | family PIN | multipart `audio` (≤ 5 s) | `{greeting_url}` (P) |
 | POST | `/api/recap` (P) | family | family PIN | multipart `audio` (≤ 10 s) or `{text}`; `call_id` | `{topic, next_brief}` (mood stays caretaker-only) |
-| GET | `/api/family/nudge` (P) | family | family PIN | — | `{window, brief}` or `null` |
-| GET | `/api/family/circle` | family | family PIN | — | `{people: [{name, photo_url, relation, status_label, last_call_days, called_this_week}]}`; `me` = the caller's own row (P) |
+| GET | `/api/family/nudge` (P) | family | family PIN | — | `{window, brief}`; `window` is `null` when this person has no open nudge (brief = latest recap's); `null` when there is no brief |
+| GET | `/api/family/circle` | family | family PIN | — | `{people: [{name, photo_url, relation, status_label, last_call_days, called_this_week}]}`; `me` = the caller's own row, `null` without a member token (P) |
 | POST | `/api/family/visit` (P, Tier 2) | family | family PIN | — | `{ok}`; `calls.channel = visit` |
 | GET | `/api/tablet/today` (P) | tablet | tablet | — | `{items: [{id, time, label, type, reminder_audio_url}]}` |
 | POST | `/api/tablet/done` (P) | tablet med Done | tablet | `{schedule_item_id}` | `{ok}` |

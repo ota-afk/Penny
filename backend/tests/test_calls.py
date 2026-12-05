@@ -1,9 +1,11 @@
-"""Calls (Coder A): who gets a token, who may drive calls, the PIN gate, the call clock and recap parsing."""
+"""Calls (Coder A): tokens, the PIN gate, the call clock, alerts to the caretaker, recap and brief."""
+import asyncio
+
 import pytest
 from fastapi.testclient import TestClient
 from twilio.request_validator import RequestValidator
 
-from app import services
+from app import events, services
 from app.calls import alerts
 from app.data import store
 from app.main import app
@@ -84,6 +86,54 @@ def test_flag_needs_the_secret(client, monkeypatch):
     assert client.post("/api/screener/flag", json=body).status_code == 401
 
 
+def test_flag_saves_the_call_and_alerts_on_scam_and_care_team(client, monkeypatch):
+    monkeypatch.setenv("SCREENER_SECRET", "test-secret")
+    for category, kind in (("scam", "scam"), ("care team", "care_team")):
+        body = {"category": category, "caller": "+15550000000", "summary": "left a message"}
+        r = client.post("/api/screener/flag", json=body, headers={"X-Penny-Secret": "test-secret"})
+        assert r.status_code == 200 and store.STATE["alerts"][-1]["type"] == kind
+    assert store.STATE["screened_calls"][-1]["category"] == "care team"
+
+
+def test_help_button_alerts_only_from_the_tablet(client):
+    assert client.post("/api/alerts/help", headers={"X-Penny-Token": "theo"}).status_code == 401
+    assert client.post("/api/alerts/help", headers={"X-Penny-Token": "tablet"}).status_code == 200
+    assert store.STATE["alerts"][-1]["type"] == "help"
+
+
+def test_missed_dose_rings_the_caretaker(monkeypatch):
+    store.reset()
+    rung = []
+    monkeypatch.setattr(alerts, "raise_alert", rung.append)
+    # Reset at 1 pm, so the 2 pm pill counts; 2:31 pm is past its 30-minute grace.
+    store.STATE["now"] = store.STATE["now"].replace(hour=13, minute=0)
+
+    async def tick():
+        events.check_schedule(store.STATE["now"].replace(hour=14, minute=31))
+        await asyncio.gather(*events.alert_tasks)  # record_alert rings in a background task
+
+    asyncio.run(tick())
+    assert [a["type"] for a in rung] == ["missed_dose"]
+
+
+def test_alert_call_goes_to_the_caretaker_phone(monkeypatch):
+    placed = []
+
+    class FakeTwilio:  # stands in for twilio.rest.Client: records calls instead of dialing
+        def __init__(self, *_):
+            self.calls = self
+
+        def create(self, **call):
+            placed.append(call)
+
+    monkeypatch.setattr(alerts, "Client", FakeTwilio)
+    for key, value in {"TWILIO_ACCOUNT_SID": "AC1", "TWILIO_AUTH_TOKEN": "t",
+                       "TWILIO_PHONE_NUMBER": "+15550001111", "CARETAKER_PHONE": "+15550002222"}.items():
+        monkeypatch.setenv(key, value)
+    alerts.raise_alert({"type": "help", "message": "Test <ring>"})
+    assert placed[0]["to"] == "+15550002222" and "Test &lt;ring&gt;" in placed[0]["twiml"]
+
+
 def test_recap_parses_fenced_json():
     reply = '```json\n{"topic": "fishing", "mood": "happy", "next_brief": "Ask about fishing"}\n```'
     assert services.parse_recap(reply)["topic"] == "fishing"
@@ -94,3 +144,14 @@ def test_typed_recap_without_keys_finds_fishing(client):
     r = client.post("/api/recap", data={"text": "We talked about fishing."},
                     headers={"X-Penny-Token": "theo"})
     assert r.json() == {"topic": "fishing", "next_brief": "Ask about fishing."}
+
+
+def test_maya_sees_the_brief_from_theos_recap(client):
+    client.post("/api/recap", data={"text": "We talked about fishing."}, headers={"X-Penny-Token": "theo"})
+    r = client.get("/api/family/nudge", headers={"X-Penny-Token": "maya"})
+    assert r.json() == {"window": None, "brief": "Ask about fishing."}
+
+
+def test_circle_returns_the_callers_own_card(client):
+    assert client.get("/api/family/circle", headers={"X-Penny-Token": "theo"}).json()["me"]["id"] == "theo"
+    assert client.get("/api/family/circle").json()["me"] is None

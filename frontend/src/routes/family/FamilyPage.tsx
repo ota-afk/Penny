@@ -11,6 +11,7 @@ import Recorder from './Recorder'
 const mock = import.meta.env.VITE_USE_MOCK === 'true'
 const input = 'min-h-14 w-full max-w-xs rounded-2xl bg-white px-4 text-xl ring-2 ring-penny-outline'
 const button = 'min-h-14 rounded-2xl bg-penny-blush px-6 text-xl font-semibold ring-2 ring-penny-outline'
+const lastCall = (days: number) => days === 0 ? 'today' : days === 1 ? 'yesterday' : `${days} days ago`
 
 // off = no live calling (mock mode, no Twilio keys, or setup failed); the page still works without it.
 // ringing = Grandpa (or the caretaker) is calling this phone from the tablet.
@@ -47,7 +48,8 @@ export default function FamilyPage({ token }: { token: string }) {
 
 function Family({ token }: { token: string }) {
   const [people, setPeople] = useState<CircleRow[]>([])
-  const [nudge, setNudge] = useState<Nudge | null>(null)  // null = no nudge for this person right now
+  const [me, setMe] = useState<CircleRow | null>(null)  // null = not loaded yet, so no "Your card"
+  const [nudge, setNudge] = useState<Nudge | null>(null)  // null = no brief yet; window null = brief only
   const [error, setError] = useState('')
   const [talked, setTalked] = useState(false)  // true after a real call, to ask for the recap
   const [typed, setTyped] = useState('')
@@ -57,7 +59,7 @@ function Family({ token }: { token: string }) {
 
   const load = useEffectEvent(() => {
     Promise.all([familyCircle(), familyNudge()])
-      .then(([circle, next]) => { setPeople(circle.people); setNudge(next); setError('') })
+      .then(([circle, next]) => { setPeople(circle.people); setMe(circle.me); setNudge(next); setError('') })
       .catch((e: Error) => setError(e.message))
   })
 
@@ -114,15 +116,19 @@ function Family({ token }: { token: string }) {
   return (
     <main className="mx-auto min-h-screen max-w-xl space-y-4 bg-penny-beige px-4 py-6 font-caretaker text-penny-ink sm:px-8">
       <header className="flex items-center gap-4 rounded-3xl bg-penny-olive p-5 text-white">
-        <Avatar person={people.find((person) => person.id === token) ?? { id: token, name: token }} size={72} ring hideName />
-        <h1 className="text-3xl font-bold">Welcome, {people.find((person) => person.id === token)?.name ?? token}</h1>
+        <Avatar person={me ?? { id: token, name: token }} size={72} ring hideName />
+        <div>
+          <h1 className="text-3xl font-bold">Welcome, {me?.name ?? token}</h1>
+          {me && <p>{me.status_label} · Last call: {lastCall(me.last_call_days)}</p>}
+        </div>
       </header>
       {error && <p className="text-red-800">{error}</p>}
-      {nudge && <section className="mt-4 rounded-2xl bg-penny-butter p-4">
+      {nudge?.window && <section className="mt-4 rounded-2xl bg-penny-butter p-4">
         <p className="text-xl font-semibold">Grandpa would love to hear from you</p>
         <p>Call between {nudge.window}, he’s free and alert then.</p>
         <p>{nudge.brief}</p>
       </section>}
+      {nudge && !nudge.window && <p className="text-xl">Next time you call: {nudge.brief}</p>}
       <section className="space-y-3 rounded-3xl border border-[#d6c9ae] bg-penny-cream p-5">
         {callState === 'off' ? <p>Live calling isn't set up yet.</p>
           : callState === 'idle' ? <button className="min-h-14 rounded-2xl bg-penny-olive px-6 text-xl font-semibold text-white" onClick={() => void callGrandpa()}>Call Grandpa</button>
@@ -154,10 +160,15 @@ function Family({ token }: { token: string }) {
         <Recorder label="Record a hello" seconds={5} onDone={async (audio) => { await uploadGreeting(audio) }} />
       </section>
       <h2 className="mt-4 text-xl font-semibold">Grandpa's circle</h2>
+      <p className="flex flex-wrap items-center gap-2">
+        <span className="font-semibold">This week</span>
+        {people.filter((p) => p.called_this_week).map((p) =>
+          <span className="rounded-full bg-penny-butter px-3 py-1" key={p.id}>{p.name}</span>)}
+      </p>
       <ul className="divide-y divide-[#e4d9c3] rounded-3xl border border-[#d6c9ae] bg-penny-cream px-4">
-        {people.map((p) => <li className="flex items-center gap-3 py-3" key={p.id}>
+        {people.filter((p) => p.id !== me?.id).map((p) => <li className="flex items-center gap-3 py-3" key={p.id}>
           <Avatar person={p} size={44} hideName />
-          <div><strong>{p.name}</strong> · {p.relation}<p>{p.status_label}</p>{p.called_this_week && <p className="text-sm text-penny-olive">Called this week</p>}</div>
+          <div><strong>{p.name}</strong> · {p.relation}<p>{p.status_label} · last call {lastCall(p.last_call_days)}</p></div>
         </li>)}
       </ul>
     </main>
