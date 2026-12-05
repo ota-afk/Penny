@@ -124,3 +124,5 @@ Everything from here down happens on Saturday.
 
 ## Log
 (2-line note at each block change: what works, what's stuck)
+
+- Coder A: please expose `app.calls.alerts.raise_alert(alert: dict)` to ring Lena when the scheduler reports a missed dose.

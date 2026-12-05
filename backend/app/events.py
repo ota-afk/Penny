@@ -4,6 +4,7 @@ import json
 import logging
 from contextlib import asynccontextmanager, suppress
 from datetime import datetime, timedelta
+from inspect import isawaitable
 
 from fastapi import APIRouter, Request
 from sse_starlette.sse import EventSourceResponse
@@ -16,6 +17,26 @@ EVENTS = {"nudge", "reminder", "call_ended", "recap_done", "score_updated", "ale
 listeners: dict[asyncio.Queue, tuple[str, bool]] = {}
 mirror_queue: asyncio.Queue | None = None
 loop: asyncio.AbstractEventLoop | None = None
+alert_tasks: set[asyncio.Task] = set()
+
+
+async def ring_caretaker(alert: dict) -> None:
+    try:
+        from app.calls.alerts import raise_alert
+
+        result = await asyncio.to_thread(raise_alert, alert)
+        if isawaitable(result):
+            await result
+    except Exception:
+        log.warning("Caretaker phone alert failed or is unavailable.")
+
+
+def record_alert(alert: dict) -> None:
+    store.STATE["alerts"].append(alert)
+    broadcast("alert", alert)
+    task = asyncio.create_task(ring_caretaker(alert))
+    alert_tasks.add(task)
+    task.add_done_callback(alert_tasks.discard)
 
 
 def publish(event: str, data: dict) -> None:
@@ -99,8 +120,7 @@ def check_schedule(now: datetime) -> None:
         if item["type"] == "med" and due >= store.STATE["now"] and now >= due + timedelta(minutes=30) and key not in reports:
             reports[key] = {"date": day, "schedule_item_id": item["id"], "label": item["label"], "status": "missed"}
             alert = {"type": "missed_dose", "message": f"{item['label']} was not marked done."}
-            store.STATE["alerts"].append(alert)
-            broadcast("alert", alert)
+            record_alert(alert)
 
 
 async def reminders() -> None:
@@ -120,6 +140,7 @@ async def lifespan(_app):
     try:
         yield
     finally:
+        tasks.extend(alert_tasks)
         for task in tasks:
             task.cancel()
         for task in tasks:
