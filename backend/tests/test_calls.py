@@ -127,11 +127,27 @@ def test_alert_call_goes_to_the_caretaker_phone(monkeypatch):
             placed.append(call)
 
     monkeypatch.setattr(alerts, "Client", FakeTwilio)
+    monkeypatch.delenv("ROSA_PHONE", raising=False)  # Lena's phone at any hour
     for key, value in {"TWILIO_ACCOUNT_SID": "AC1", "TWILIO_AUTH_TOKEN": "t",
                        "TWILIO_PHONE_NUMBER": "+15550001111", "CARETAKER_PHONE": "+15550002222"}.items():
         monkeypatch.setenv(key, value)
     alerts.raise_alert({"type": "help", "message": "Test <ring>"})
     assert placed[0]["to"] == "+15550002222" and "Test &lt;ring&gt;" in placed[0]["twiml"]
+
+
+def test_alerts_ring_rosa_only_during_her_shift(monkeypatch):
+    store.reset()
+    monkeypatch.setenv("CARETAKER_PHONE", "+1555LENA")
+    monkeypatch.setenv("ROSA_PHONE", "+1555ROSA")
+    real = alerts.datetime
+    for hour, phone in ((10, "+1555LENA"), (17, "+1555ROSA"), (22, "+1555LENA")):
+        class At(real):  # pins the clock at this hour
+            @classmethod
+            def now(cls, tz=None, hour=hour):
+                return real.now(tz).replace(hour=hour, minute=0)
+
+        monkeypatch.setattr(alerts, "datetime", At)
+        assert alerts.on_shift_phone() == phone, hour
 
 
 def test_recap_parses_fenced_json():
