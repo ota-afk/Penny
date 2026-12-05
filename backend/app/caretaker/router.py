@@ -1,7 +1,7 @@
 """Caretaker-only dashboard, schedule, contacts, and medication views."""
 import json
 import logging
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from typing import Annotated, Literal
 from urllib.parse import urlencode
 from urllib.request import urlopen
@@ -28,9 +28,58 @@ def login(body: SignIn, request: Request, response: Response):
     return {"ok": True}
 
 
+def _summary(now: datetime) -> list[str]:
+    """Tier 2 item 7: the handoff's short list, from live state (no AI call)."""
+    today = now.date()
+    due = [i for i in store.schedule_items(on=today) if i["type"] == "med" and i["time"] <= now.strftime("%H:%M")]
+    status = {i["id"]: store.STATE["dose_reports"].get((today.isoformat(), i["id"]), {}).get("status") for i in due}
+    missed = [i["label"] for i in due if status[i["id"]] == "missed"]
+    taken = sum(s == "taken" for s in status.values())
+    calls = [f"{store.person(c['person_id'])['name']} at {c['at']:%-I:%M %p}".replace("AM", "am").replace("PM", "pm")
+             for c in store.STATE["calls_today"] if c["at"] <= now]
+    words = {"free": "named", "cued": "named after a hint", "miss": "missed"}
+    cards = [f"{store.person(f['person_id'])['name']} {words[f['result']]}"
+             for f in store.STATE["facecards"] if f["at"].date() == today and f["at"] <= now]
+    alerts = [a["message"] for a in store.STATE["alerts"]]
+    top = next(iter(store.scores(now)), None)
+    brief = store.STATE.get("next_brief", {}).get("text")
+    return [f"Meds: {taken} of {len(due)} taken so far" + (f", missed: {', '.join(missed)}" if missed else ""),
+            "Calls: " + (", ".join(calls) or "none yet"),
+            "Face cards: " + (", ".join(cards) or "none yet"),
+            "Open alerts: " + (" ".join(alerts) or "none"),
+            f"Next to call: {top['name']}" + (f" · {brief}" if brief else "") if top and top["priority"] > 0.5
+            else "Next to call: nobody is due"]
+
+
+def _handoff(now: datetime, preview: bool = False) -> dict | None:
+    """Shown from a shift change until 60 minutes after it. None = no change in the last hour.
+
+    preview (demo only): what the next change will show, built now, so the demo needn't wait for 4 pm.
+    """
+    changes = store.shift_changes(now)
+    past = [at for at in changes if at <= now]
+    if preview:
+        upcoming = next((at for at in changes if at > now), None)
+        if upcoming is None:
+            return None
+        at, outgoing, incoming = now, store.on_shift(now), store.on_shift(upcoming)
+        since = past[-1] if past else now - timedelta(days=1)
+    else:
+        if not past or now - past[-1] >= timedelta(minutes=60):
+            return None
+        at = past[-1]
+        outgoing, incoming = store.on_shift(at - timedelta(minutes=1)), store.on_shift(at)
+        since = past[-2] if len(past) > 1 else at - timedelta(days=1)
+    # The outgoing caretaker's latest note from their shift.
+    notes = [h["text"] for h in store.STATE["handoffs"] if h["from"] == outgoing and since < h["at"] <= at]
+    return {"from": outgoing, "to": incoming, "at": at.isoformat(), "summary": _summary(now),
+            "note": notes[-1] if notes else None}
+
+
 @private.get("/api/caretaker/today")
-def caretaker_today():
+def caretaker_today(preview: bool = False):
     now = datetime.now(store.tz())
+    who = store.on_shift(now)
     return {"scores": store.scores(now), "calls": [
         {"person_id": c["person_id"], "name": store.person(c["person_id"])["name"], "at": c["at"]}
         for c in store.STATE["calls_today"] if c["at"] <= now
@@ -44,7 +93,21 @@ def caretaker_today():
                     "skipped_until": until.isoformat() if (until := store.STATE["skipped_until"].get(pid)) and until > now
                     else None}
                    for pid, n in store.STATE.get("nudges", {}).items()],
-        "mood": store.STATE.get("mood")}
+        "mood": store.STATE.get("mood"),
+        "shift": {"on_shift": who, "name": store.person(who)["name"], "next_change": store.next_change(now)},
+        "handoff": _handoff(now, preview)}
+
+
+class HandoffIn(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)  # a note of only spaces counts as empty
+    text: str = Field(min_length=1, max_length=500)
+
+
+@private.post("/api/caretaker/handoff")
+def save_handoff(body: HandoffIn, caretaker: str = Depends(require_caretaker)):
+    """The signed-in caretaker's note; it shows to whoever takes over at the next change."""
+    store.STATE["handoffs"].append({"from": caretaker, "at": datetime.now(store.tz()), "text": body.text})
+    return {"ok": True}
 
 
 @private.get("/api/caretaker/history")

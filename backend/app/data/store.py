@@ -118,6 +118,34 @@ def history(days: int, now: datetime | None = None) -> dict:
     return {"people": [{"name": p["name"], "color": p.get("color")} for p in family], "points": points}
 
 
+def on_shift(now: datetime) -> str:
+    """Tier 2 item 7: seed ID of the caretaker on shift (Lena 07:00–16:00, Rosa 16:00–22:00)."""
+    hhmm = now.strftime("%H:%M")
+    carers = [p for p in STATE["people"] if p["role"] == "caretaker"]
+    # Outside every shift (22:00–07:00) it's the first caretaker: Lena lives with Grandpa.
+    return next((p["id"] for p in carers if p.get("shift") and p["shift"]["start"] <= hhmm < p["shift"]["end"]),
+                carers[0]["id"])
+
+
+def shift_changes(now: datetime) -> list[datetime]:
+    """Moments from yesterday to tomorrow when the on-shift caretaker changes, oldest first."""
+    edges = sorted({t for p in STATE["people"] if p.get("shift") for t in p["shift"].values()})
+    changes = []
+    for days in (-1, 0, 1):
+        for t in edges:
+            hour, minute = map(int, t.split(":"))
+            at = (now + timedelta(days=days)).replace(hour=hour, minute=minute, second=0, microsecond=0)
+            # Lena's night turning into Lena's day at 07:00 is no change.
+            if on_shift(at) != on_shift(at - timedelta(minutes=1)):
+                changes.append(at)
+    return changes
+
+
+def next_change(now: datetime) -> str | None:
+    """HH:MM of the next shift change. None = no shifts in the seed."""
+    return next((at.strftime("%H:%M") for at in shift_changes(now) if at > now), None)
+
+
 def person(pid: str) -> dict | None:
     """One seed person by ID. None = no such person, so the caller answers 404."""
     return next((p for p in STATE.get("people", []) if p["id"] == pid), None)

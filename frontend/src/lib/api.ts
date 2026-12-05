@@ -110,7 +110,9 @@ export const faceCardVoice = (audio: Blob, personId: string) => call<{ matched: 
 // Caretaker (Coder B; meds in full: Coder A)
 // reason: why nobody was nudged (caretaker only), e.g. "Theo is skipped until Wed 4:01 PM after two ignored nudges."
 export const runNudges = () => call<{ nudged: string | null; reason?: string }>('POST', '/api/nudges/run', null, () => ({ nudged: 'theo' }))
-export const caretakerToday = () => call<{ scores: ScoreRow[] }>('GET', '/api/caretaker/today', null, () => ({ scores: mock.scores() }))
+// preview (demo only, Tier 2 item 7): include the handoff the next shift change will show, built now.
+export const caretakerToday = (preview = false) => call<{ scores: ScoreRow[] }>('GET', '/api/caretaker/today' + (preview ? '?preview=true' : ''), null, () => ({ scores: mock.scores() }))
+export const saveHandoff = (text: string) => call('POST', '/api/caretaker/handoff', { text }, () => ok)
 export const history = (days = 14) => call<History>('GET', `/api/caretaker/history?days=${days}`, null, () => mock.history(days))
 export const schedule = () => call<{ items: ScheduleItem[] }>('GET', '/api/schedule', null, () => ({ items: mock.schedule() }))
 export const addScheduleItem = (item: Omit<ScheduleItem, 'id'>) => call('POST', '/api/schedule', item, () => ok)

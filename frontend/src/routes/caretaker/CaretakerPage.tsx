@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import {
-  addMed, addScheduleItem, demoReset, caretakerToday, contacts, editMed, history, meds, removeScheduleItem, runNudges, schedule,
+  addMed, addScheduleItem, demoReset, caretakerToday, contacts, editMed, history, meds, removeScheduleItem, runNudges, saveHandoff, schedule,
   searchMeds, stopMed, type Contact, type DrugMatch, type History, type Med, type ScheduleItem, type ScoreRow,
 } from '../../lib/api'
 import { CartesianGrid, Legend, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
@@ -21,10 +21,15 @@ type Today = {
   // ignored_in_a_row and skipped_until: caretaker only (Tier 2 item 4); family and tablet never see them.
   nudges?: { person_id: string; status: string; window: string; ignored_in_a_row?: number; skipped_until?: string | null }[]
   mood?: string | null
+  // Tier 2 item 7. next_change: HH:MM; handoff: null outside the hour after a shift change.
+  shift?: { on_shift: string; name: string; next_change: string | null }
+  handoff?: { from: string; to: string; at: string; summary: string[]; note: string | null } | null
 }
 
 const mock = import.meta.env.VITE_USE_MOCK === 'true'
 const field = 'mt-1 w-full rounded-lg border border-[#d6c9ae] bg-penny-cream px-3 py-2'
+const DISMISSED = 'penny-handoff-dismissed'  // sessionStorage: a dismissed handoff stays hidden for this browser session
+const clock = (hhmm: string) => { const [h, m] = hhmm.split(':').map(Number); return `${h % 12 || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'am' : 'pm'}` }
 
 export default function CaretakerPage() {
   const [today, setToday] = useState<Today>()
@@ -32,6 +37,8 @@ export default function CaretakerPage() {
   const [medications, setMedications] = useState<Med[]>([])
   const [people, setPeople] = useState<Contact[]>([])
   const [trend, setTrend] = useState<History>()
+  const preview = useRef(false)  // true after "Preview handoff" until Dismiss; a ref so the 30-s refetch keeps it
+  const [dismissed, setDismissed] = useState(() => sessionStorage.getItem(DISMISSED))
   const [signedIn, setSignedIn] = useState(mock)
   const [identity, setIdentity] = useState('lena')
   const { notify: setStatus, stack } = useToasts()
@@ -42,7 +49,7 @@ export default function CaretakerPage() {
   }).format(new Date()))
 
   const load = useCallback(async () => {
-    const [overview, plan, list, directory, strength] = await Promise.all([caretakerToday(), schedule(), meds(), contacts(), history(14)])
+    const [overview, plan, list, directory, strength] = await Promise.all([caretakerToday(preview.current), schedule(), meds(), contacts(), history(14)])
     setToday(overview)
     setTrend(strength)
     setItems(plan.items)
@@ -144,6 +151,17 @@ export default function CaretakerPage() {
     if (!window.confirm('Restore the demo story and clear this session’s changes?')) return
     void act(async () => { await demoReset(); await load(); setStatus('Demo story restored.') })
   }
+  const previewHandoff = () => { preview.current = true; void act(load) }
+  const dismissHandoff = (at: string) => { preview.current = false; sessionStorage.setItem(DISMISSED, at); setDismissed(at) }
+  function saveNote(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const form = event.currentTarget
+    const text = String(new FormData(form).get('note')).trim()
+    if (!text) return
+    void act(async () => { await saveHandoff(text); form.reset(); setStatus('Note saved for the next shift.'); await load() })
+  }
+  const nameOf = (id: string) => people.find((person) => person.id === id)?.name ?? id
+  const handoff = today?.handoff && today.handoff.at !== dismissed ? today.handoff : null
   const remove = (id: number) => void act(async () => {
     await removeScheduleItem(id)
     if (mock) setItems((current) => current.filter((row) => row.id !== id))
@@ -204,6 +222,8 @@ export default function CaretakerPage() {
           </div>
         </div>
       </header>
+      {signedIn && today?.shift && <p className="mx-auto -mt-2 max-w-6xl px-6 pb-2 text-sm text-stone-700">
+        On shift now: <strong>{today.shift.name}</strong>{today.shift.next_change && ` until ${clock(today.shift.next_change)}`}</p>}
       {!signedIn ? <div className="mx-auto max-w-6xl px-6 py-6"><Card className="max-w-sm">
         <CardHeader><CardTitle>Caretaker sign-in</CardTitle></CardHeader>
         <CardContent><form className="grid gap-4" onSubmit={signIn}>
@@ -213,6 +233,13 @@ export default function CaretakerPage() {
         </form></CardContent>
       </Card></div> : <Tabs items={sections} value={tab} onChange={setTab}>
         {tab === 'today' && <div className="space-y-5">
+          {handoff && <Card className="border-2 border-penny-pink">
+            <CardHeader><CardTitle>Shift handoff: {nameOf(handoff.from)} to {nameOf(handoff.to)}</CardTitle>
+              <Button variant="outline" onClick={() => dismissHandoff(handoff.at)}>Dismiss</Button></CardHeader>
+            <CardContent><ul className="list-disc space-y-1 pl-5 text-sm">{handoff.summary.map((line) => <li key={line}>{line}</li>)}</ul>
+              {handoff.note && <blockquote className="mt-3 border-l-4 border-penny-sage pl-3 text-sm">“{handoff.note}” · {nameOf(handoff.from)}</blockquote>}
+            </CardContent>
+          </Card>}
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h2 className="text-2xl font-semibold tracking-tight">Today’s overview</h2>
             <Badge>Mood · {today?.mood ?? '—'}</Badge>
@@ -229,6 +256,13 @@ export default function CaretakerPage() {
             </Card>
             <Card><CardHeader><CardTitle className="flex items-center gap-2"><Icon name="phone" />Calls today</CardTitle></CardHeader>
               <CardContent>{calls.length ? <ul className="space-y-1 text-sm">{calls.map((entry, index) => <li key={index}>{new Date(entry.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })} · {entry.name}</li>)}</ul> : <Empty>No calls yet.</Empty>}</CardContent>
+            </Card>
+            <Card><CardHeader><CardTitle>Leave a note for the next shift</CardTitle>
+              {!mock && !handoff && <Button variant="outline" disabled={busy} onClick={previewHandoff}>Preview handoff</Button>}</CardHeader>
+              <CardContent><form className="grid gap-2" onSubmit={saveNote}>
+                <textarea className={field} name="note" rows={3} maxLength={500} required aria-label="Note for the next shift" placeholder="He napped late; dinner may run slow." />
+                <Button type="submit" disabled={busy || mock} className="justify-self-start">Save</Button>
+              </form></CardContent>
             </Card>
             <Card><CardHeader><CardTitle className="flex items-center gap-2"><Icon name="brain" />Face cards today</CardTitle></CardHeader>
               <CardContent>{results.length ? <ul className="space-y-1 text-sm">{results.map((result, index) => <li key={index}>{people.find((person) => person.id === result.person_id)?.name ?? result.person_id} · {result.result === 'free' ? 'Named' : result.result === 'cued' ? 'Named after a hint' : 'Missed'}</li>)}</ul> : <Empty>None yet.</Empty>}</CardContent>
