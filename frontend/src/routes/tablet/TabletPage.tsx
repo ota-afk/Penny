@@ -1,7 +1,7 @@
 import { useEffect, useEffectEvent, useState } from 'react'
 import {
   alertHelp, faceCardVoice, setToken, notepad, personPage, tree,
-  type FaceCard, type FaceResult, type NotepadEntry, type PersonPage, type ScheduleItem, type TreePerson,
+  type FaceCard, type FaceResult, type NotepadEntry, type PersonPage, type RecallResult, type ScheduleItem, type TreePerson,
 } from '../../lib/api'
 import { call, register } from '../../lib/penny-call.js'
 import IncomingCall from './IncomingCall'
@@ -38,6 +38,24 @@ function speaking(active: boolean) {
   window.dispatchEvent(new CustomEvent('penny-speaking', { detail: active }))
 }
 
+// Fake face-card hints for the demo people: a clue that points to the person without saying the name.
+// shortcut: hardcoded here so seed.json and the facecards contract stay untouched; move into seed.json once both coders agree.
+const HINTS: Record<string, string> = {
+  lena: 'She lives with you and makes your morning coffee.',
+  sam: 'He is your boy. He phones you every couple of days.',
+  maya: 'She is your granddaughter. She was just in her school play.',
+  theo: 'He is your grandson. You two love to go fishing.',
+  rosa: 'She comes in the evenings to help you at home.',
+}
+
+// Today's high and low in °F. Null = no location set or the fetch failed; the header then shows only the date.
+type Weather = { high: number; low: number }
+
+// A plain clothing tip, because people with dementia often dress the same whatever the weather.
+function dressTip(high: number) {
+  return high >= 80 ? 'Hot day. Wear light clothes.' : high <= 50 ? 'Cold day. Wear a warm coat.' : 'Mild day. Bring a light jacket.'
+}
+
 function displayTime(time: string) {
   const [hour, minute] = time.split(':').map(Number)
   return `${hour % 12 || 12}:${String(minute).padStart(2, '0')} ${hour < 12 ? 'am' : 'pm'}`
@@ -57,12 +75,27 @@ export default function TabletPage() {
   const [dismissed, setDismissed] = useState<number[]>([])
   const [feedback, setFeedback] = useState('')
   const [busy, setBusy] = useState(false)
-  const [recalled, setRecalled] = useState(false)
+  // Null = not answered yet. Once set, the quiz shows this praise and its Start button turns into Done.
+  const [recallReply, setRecallReply] = useState<{ title: string; text: string } | null>(null)
+  // Mock mode gets a fixed cold day so the demo shows the tip without network.
+  const [weather, setWeather] = useState<Weather | null>(() => import.meta.env.VITE_USE_MOCK === 'true' ? { high: 34, low: 22 } : null)
   const [finishedPictures, setFinishedPictures] = useState(false)
   const [recalling, setRecalling] = useState(false)
   const card = cards[0]
   const [reminders, setReminders] = useState<Reminder[]>([])
   const activeReminder = reminders[0]
+
+  // shortcut: fetched once when the page opens, so a tablet left on past midnight keeps yesterday's weather; refetch on date change if that matters.
+  useEffect(() => {
+    const { VITE_USE_MOCK, VITE_WEATHER_LAT: lat, VITE_WEATHER_LON: lon } = import.meta.env
+    if (VITE_USE_MOCK === 'true' || !lat || !lon) return
+    // Open-Meteo: free, no API key. Coordinates come from .env so the real location stays out of Git.
+    fetch(`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&daily=temperature_2m_max,temperature_2m_min&temperature_unit=fahrenheit&timezone=auto&forecast_days=1`)
+      .then((response) => response.ok ? response.json() : Promise.reject(new Error(`weather ${response.status}`)))
+      .then((body) => setWeather({ high: Math.round(body.daily.temperature_2m_max[0]), low: Math.round(body.daily.temperature_2m_min[0]) }))
+      // Weather is extra: on failure the header just shows the date, but leave a trace for whoever debugs it.
+      .catch((error) => console.warn('Weather unavailable', error))
+  }, [])
 
   async function refreshSchedule() {
     try {
@@ -81,6 +114,7 @@ export default function TabletPage() {
   }
 
   async function openRecall() {
+    if (recallReply) return
     const [calls, family] = await Promise.all([notepad(), tree()])
     setEntries(calls.entries)
     setPeople(family.people)
@@ -217,10 +251,17 @@ export default function TabletPage() {
 
   function answerRecall(id: string | null) {
     void act(async () => {
-      const result = id === null ? 'dont_remember' : entries.some((entry) => entry.person_id === id) ? 'free' : 'miss'
+      // caller = the tapped person's call today; undefined means they didn't call (or "I don't remember").
+      const caller = entries.find((entry) => entry.person_id === id)
+      const result: RecallResult = id === null ? 'dont_remember' : caller ? 'free' : 'miss'
       await tabletRequest('/api/tablet/recall', { person_id: id, result })
-      setRecalled(true)
-      setFeedback(entries[0] ? `${entries[0].name} called at ${entries[0].time}.` : 'There were no calls today.')
+      // Wording from docs/tablet.md "Recall moment"; a miss stays kind (design rule 7), never "wrong".
+      const shown = caller ?? entries[0]
+      const relation = people.find((p) => p.id === shown?.person_id)?.relation
+      const topic = shown?.topic ? ` You talked about ${shown.topic}.` : ''
+      setRecallReply(!shown ? { title: 'That’s okay.', text: 'There were no calls today.' }
+        : caller ? { title: 'Good job!!', text: `${caller.name} called at ${caller.time}.${topic}` }
+        : { title: 'That’s okay.', text: `${shown.name} called you at ${shown.time}${relation ? `, ${relation}` : ''}.${topic}` })
     })
   }
 
@@ -229,7 +270,8 @@ export default function TabletPage() {
       {started && <IncomingCall />}
       <header className="flex items-center justify-between gap-4 px-4 pb-2 pt-4 sm:px-10 sm:pt-6">
         <div><div className="text-2xl font-bold sm:text-4xl">{now.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}</div>
-          <div className="text-xl text-stone-700 sm:text-3xl">{now.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}</div></div>
+          <div className="text-xl text-stone-700 sm:text-3xl">{now.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}</div>
+          {weather && <div className="text-xl text-stone-700 sm:text-3xl">High {weather.high}° · Low {weather.low}° · {dressTip(weather.high)}</div>}</div>
         <button className="rounded-2xl border-4 border-penny-ink/70 bg-penny-pink px-4 py-3 text-xl font-bold shadow-md active:scale-95 sm:px-8 sm:py-5 sm:text-3xl" disabled={busy} onClick={() => void act(async () => {
           setToken('tablet')
           await alertHelp()
@@ -263,7 +305,7 @@ export default function TabletPage() {
         </div> : card ? <div className="flex h-full flex-col items-center justify-center gap-6 sm:flex-row sm:gap-14">
           <div className="rounded-full border-8 border-[#d6c9ae] bg-penny-cream p-3"><Avatar person={{ ...card, id: card.person_id }} size={220} hideName={stage !== 'reveal'} /></div>
           <div className="space-y-5">
-          <h1 className="text-5xl font-bold">{stage === 'ask' ? 'Who is this?' : stage === 'free' ? 'Say their name out loud.' : stage === 'cued' ? (card.relation ? `This is your ${card.relation}.` : 'Listen to their hello.') : `${card.name}, ${card.relation ?? 'your friend'}`}</h1>
+          <h1 className="text-5xl font-bold">{stage === 'ask' ? 'Who is this?' : stage === 'free' ? 'Say their name out loud.' : stage === 'cued' ? (HINTS[card.person_id] ?? (card.relation ? `This is ${card.relation}.` : 'Take your time.')) : `${card.name}, ${card.relation ?? 'your friend'}`}</h1>
           {stage === 'ask' && <VoiceClue key={card.person_id} personId={card.person_id} />}
           {stage === 'ask' ? <div className="flex flex-wrap justify-center gap-4">
             <button className={button} onClick={() => setStage('free')}>I know</button>
@@ -300,7 +342,11 @@ export default function TabletPage() {
           </div>
         </div> : recalling ? <div className="flex h-full flex-col items-center justify-center gap-8 text-center">
           <h1 className="text-5xl font-bold">Who called you today?</h1>
-          {!recalled && <div className="flex flex-wrap justify-center gap-4">
+          {recallReply ? <>
+            <p className="text-5xl font-bold text-penny-olive">{recallReply.title}</p>
+            <p>{recallReply.text}</p>
+            <button className={primary} onClick={() => navigate('Today')}>Back to Today</button>
+          </> : <div className="flex flex-wrap justify-center gap-4">
             {people.filter((p) => p.parent_id && p.id !== 'lena')
               .sort((a, b) => Number(entries.some((e) => e.person_id === b.id)) - Number(entries.some((e) => e.person_id === a.id)))
               .slice(0, 3).map((p) => <button className={button + ' flex flex-col items-center gap-3'} key={p.id} onClick={() => answerRecall(p.id)}><Avatar person={p} />{p.name}</button>)}
@@ -334,7 +380,7 @@ export default function TabletPage() {
               <span className="flex-1 text-xl sm:text-3xl">{i.label}</span>
               {done && <span className="text-lg font-bold text-penny-olive sm:text-2xl">✓ Done</span>}
               {i.type === 'facecards' && <button className="rounded-xl bg-penny-olive px-4 py-1 text-xl font-bold text-white sm:px-6 sm:py-2 sm:text-2xl" disabled={busy || finishedPictures} onClick={() => void act(openPictures)}>{finishedPictures ? 'Done' : 'Start'}</button>}
-              {i.type === 'recall' && <button className="rounded-xl bg-penny-olive px-4 py-1 text-xl font-bold text-white sm:px-6 sm:py-2 sm:text-2xl" disabled={busy} onClick={() => void act(openRecall)}>Start</button>}
+              {i.type === 'recall' && <button className="rounded-xl bg-penny-olive px-4 py-1 text-xl font-bold text-white sm:px-6 sm:py-2 sm:text-2xl" disabled={busy || recallReply !== null} onClick={() => void act(openRecall)}>{recallReply ? 'Done' : 'Start'}</button>}
             </li>
           })}</ul>
         </div>}
