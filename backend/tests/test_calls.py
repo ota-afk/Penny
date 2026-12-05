@@ -152,6 +152,13 @@ def test_maya_sees_the_brief_from_theos_recap(client):
     assert r.json() == {"window": None, "brief": "Ask about fishing."}
 
 
+def test_visit_resets_theos_clock_but_not_the_notepad(client):
+    before = store.person("theo")["last_call_at"]
+    assert client.post("/api/family/visit", headers={"X-Penny-Token": "theo"}).json() == {"ok": True}
+    assert store.person("theo")["last_call_at"] > before
+    assert not any(c["person_id"] == "theo" for c in store.STATE["calls_today"])
+
+
 def test_circle_returns_the_callers_own_card(client):
     assert client.get("/api/family/circle", headers={"X-Penny-Token": "theo"}).json()["me"]["id"] == "theo"
     assert client.get("/api/family/circle").json()["me"] is None

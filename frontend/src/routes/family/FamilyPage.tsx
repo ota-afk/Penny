@@ -2,7 +2,7 @@
 // Words only, never numbers. Calls through the app need no PIN of their own (docs/family.md).
 import { useEffect, useEffectEvent, useState } from 'react'
 import {
-  checkPin, familyCircle, familyNudge, sendRecap, setToken, uploadGreeting, type CircleRow, type Nudge,
+  checkPin, familyCircle, familyNudge, familyVisit, sendRecap, setToken, uploadGreeting, type CircleRow, type Nudge,
 } from '../../lib/api'
 import { answer, call, hangUp, onIncoming, register } from '../../lib/penny-call.js'
 import { Avatar } from '../../ui/Avatar'
@@ -54,6 +54,7 @@ function Family({ token }: { token: string }) {
   const [talked, setTalked] = useState(false)  // true after a real call, to ask for the recap
   const [typed, setTyped] = useState('')
   const [saved, setSaved] = useState('')
+  const [visitNote, setVisitNote] = useState('')  // '' = no visit tapped yet
   const [callState, setCallState] = useState<CallState>(mock ? 'off' : 'idle')
   const [caller, setCaller] = useState('Grandpa')  // who is ringing this phone
 
@@ -143,6 +144,11 @@ function Family({ token }: { token: string }) {
             <p className="text-xl">{callState === 'live' ? "You're talking with Grandpa" : 'Calling Grandpa…'}</p>
             <button className="min-h-14 rounded-2xl bg-white px-6 text-xl font-semibold ring-2 ring-penny-outline" onClick={hangUp}>Hang up</button>
           </>}
+        {/* Tier 2 item 4: a visit counts like a call; the score_updated event refreshes the circle. */}
+        <button className={button} onClick={() => void familyVisit()
+          .then(() => setVisitNote('Thanks for visiting Grandpa!'))
+          .catch(() => setVisitNote('That didn’t go through. Try again.'))}>I visited</button>
+        {visitNote && <p role="status">{visitNote}</p>}
       </section>
       {talked && <section className="space-y-3 rounded-3xl border border-[#d6c9ae] bg-penny-cream p-5">
         <h2 className="text-xl font-semibold">What did you talk about?</h2>

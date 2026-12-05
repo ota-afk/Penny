@@ -39,10 +39,6 @@ async def _read_audio(audio: UploadFile) -> tuple[bytes, str]:
     return data, ext
 
 
-def _todo(what: str):
-    raise HTTPException(501, f"Not built yet: {what} (Coder A, see docs/family.md)")
-
-
 class PinIn(BaseModel):
     token: str
     pin: str
@@ -129,5 +125,10 @@ async def recap(audio: UploadFile | None = File(None), text: str = Form(""), cal
 
 
 @router.post("/api/family/visit")
-def visit():
-    _todo("\"I visited\" button, Tier 2 item 4 (PROPOSED path)")
+def visit(x_penny_token: str = Header("")):
+    """Tier 2 item 4: a visit resets last call and last exposure like a call (docs/family.md)."""
+    pid = _caller(x_penny_token)["id"]
+    # time_ns: a fresh ID per tap, since record_call ignores repeats of the same ID.
+    store.record_call({"id": f"visit-{pid}-{time.time_ns()}", "person_id": pid,
+                       "at": datetime.now(store.tz()), "channel": "visit"})
+    return {"ok": True}
