@@ -103,6 +103,7 @@ async def recall(body: RecallIn):
     day = datetime.now(store.tz()).date()
     if not any(row["date"] == day for row in store.STATE["recall_results"]):
         store.STATE["recall_results"].append({"date": day, **body.model_dump()})
+        queue_databricks("recall", {"date": day.isoformat(), **body.model_dump()})
     return {"ok": True}
 
 
@@ -116,7 +117,12 @@ async def done(body: DoneIn):
     if not item or item["type"] != "med":
         raise HTTPException(404, "Medication reminder not found.")
     day = datetime.now(store.tz()).date().isoformat()
-    store.STATE["dose_reports"][(day, item["id"])] = {
+    reports = store.STATE["dose_reports"]
+    key = (day, item["id"])
+    if reports.get(key, {}).get("status") == "taken":
+        return {"ok": True}
+    reports[key] = {
         "date": day, "schedule_item_id": item["id"], "label": item["label"], "status": "taken"
     }
+    queue_databricks("dose", {"person_id": "grandpa", **reports[key]})
     return {"ok": True}

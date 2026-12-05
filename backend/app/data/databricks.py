@@ -2,6 +2,7 @@
 import json
 import os
 from contextlib import contextmanager
+from datetime import timezone
 
 from databricks import sql
 
@@ -21,8 +22,8 @@ def cursor():
 
 
 def append_event(event: str, data: dict) -> None:
-    if event == "facecard_result":
-        with cursor() as cur:
+    with cursor() as cur:
+        if event == "facecard_result":
             cur.execute(
                 "INSERT INTO penny.demo.facecard_results (person_id, result, created_at) "
                 "VALUES (:person, :result, CAST(:at AS TIMESTAMP))",
@@ -30,8 +31,9 @@ def append_event(event: str, data: dict) -> None:
             )
             cur.execute("UPDATE penny.demo.people SET half_life = :half_life WHERE id = :person",
                         {"half_life": data["half_life"], "person": data["person_id"]})
-        return
-    with cursor() as cur:
+        if event == "nudge" and data.get("warehouse_id"):
+            cur.execute("UPDATE penny.demo.nudges SET status = :status WHERE id = :id AND status = 'sent'",
+                        {"status": data["status"], "id": data["warehouse_id"]})
         cur.execute(
             "INSERT INTO penny.demo.events (event_type, person_id, payload, ts) "
             "VALUES (:type, :person, :payload, current_timestamp())",
@@ -42,12 +44,13 @@ def append_event(event: str, data: dict) -> None:
 def take_pending() -> list[dict]:
     with cursor() as cur:
         cur.execute(
-            "SELECT id, person_id, window_start, window_end, brief FROM penny.demo.nudges "
+            "SELECT id, person_id, window_start, window_end, brief, created_at FROM penny.demo.nudges "
             "WHERE status = 'pending' ORDER BY created_at LIMIT 25"
         )
         rows = cur.fetchall()
         for row in rows:
             cur.execute("UPDATE penny.demo.nudges SET status = 'sent' WHERE status = 'pending' AND id = :id",
                         {"id": row.id})
-    return [{"person_id": row.person_id, "window": f"{row.window_start}–{row.window_end}",
-             "brief": row.brief} for row in rows]
+    return [{"id": row.id, "person_id": row.person_id, "window": f"{row.window_start}–{row.window_end}",
+             "window_end": row.window_end, "brief": row.brief,
+             "created_at": row.created_at.replace(tzinfo=row.created_at.tzinfo or timezone.utc)} for row in rows]

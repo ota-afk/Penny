@@ -54,11 +54,25 @@ def publish(event: str, data: dict) -> None:
 
 
 def queue_databricks(event: str, data: dict) -> None:
-    if mirror_queue is not None:
+    if loop is None or mirror_queue is None:
+        return
+
+    def enqueue():
+        if mirror_queue is None:
+            return
         if mirror_queue.full():
             log.warning("Databricks event backlog is full.")
-        else:
-            mirror_queue.put_nowait((event, data))
+            return
+        mirror_queue.put_nowait((event, data))
+
+    try:
+        current = asyncio.get_running_loop()
+    except RuntimeError:
+        current = None
+    if current is loop:
+        enqueue()
+    else:
+        loop.call_soon_threadsafe(enqueue)
 
 
 def broadcast(event: str, data: dict | None = None) -> None:
@@ -92,10 +106,18 @@ async def poll_nudges() -> None:
             for row in rows:
                 if not store.person(row["person_id"]):
                     continue
+                at = row["created_at"].astimezone(store.tz())
+                hour, minute = map(int, row["window_end"].split(":"))
+                end = at.replace(hour=hour, minute=minute, second=0, microsecond=0)
+                payload = {key: row[key] for key in ("person_id", "window", "brief")}
+                existing = store.STATE.setdefault("nudges", {}).get(row["person_id"])
+                if existing and existing["at"] >= at:
+                    continue
                 store.STATE.setdefault("nudges", {})[row["person_id"]] = {
-                    **row, "at": datetime.now(store.tz())
+                    **payload, "at": at, "status": "pending", "window_end": end, "warehouse_id": row["id"]
                 }
-                broadcast("nudge", row)
+                if end > datetime.now(store.tz()):
+                    broadcast("nudge", payload)
         except Exception:
             log.warning("Databricks pending nudges could not be checked.")
         await asyncio.sleep(30)
@@ -107,11 +129,11 @@ def check_schedule(now: datetime) -> None:
     day = now.date().isoformat()
     announced = store.STATE.setdefault("announced", set())
     reports = store.STATE["dose_reports"]
+    tablet_connected = any(token == "tablet" for token, _ in listeners.values())
     for item in store.schedule_items():
         hour, minute = map(int, item["time"].split(":"))
         due = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
         key = (day, item["id"])
-        tablet_connected = any(token == "tablet" for token, _ in listeners.values())
         if tablet_connected and due <= now < due + timedelta(minutes=2) and key not in announced:
             announced.add(key)
             broadcast("reminder", {"schedule_item_id": item["id"], "label": item["label"], "type": item["type"],
@@ -119,13 +141,30 @@ def check_schedule(now: datetime) -> None:
                                    "text": item.get("reminder_text") or item.get("text") or item["label"]})
         if item["type"] == "med" and due >= store.STATE["now"] and now >= due + timedelta(minutes=30) and key not in reports:
             reports[key] = {"date": day, "schedule_item_id": item["id"], "label": item["label"], "status": "missed"}
+            queue_databricks("dose", {"person_id": "grandpa", **reports[key]})
             alert = {"type": "missed_dose", "message": f"{item['label']} was not marked done."}
             record_alert(alert)
 
 
+def expire_nudges(now: datetime) -> None:
+    for person_id, nudge in store.STATE.get("nudges", {}).items():
+        if nudge["status"] != "pending" or now < nudge["window_end"]:
+            continue
+        called = any(call["person_id"] == person_id and call["channel"] != "visit"
+                     and nudge["at"] <= call["at"] <= nudge["window_end"]
+                     for call in store.STATE["calls"])
+        nudge["status"] = "called" if called else "ignored"
+        queue_databricks("nudge", {
+            "person_id": person_id, "status": nudge["status"],
+            "window_end": nudge["window_end"].isoformat(), "warehouse_id": nudge.get("warehouse_id"),
+        })
+
+
 async def reminders() -> None:
     while True:
-        check_schedule(datetime.now(store.tz()))
+        now = datetime.now(store.tz())
+        check_schedule(now)
+        expire_nudges(now)
         await asyncio.sleep(15)
 
 

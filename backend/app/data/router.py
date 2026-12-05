@@ -38,7 +38,9 @@ async def nudges_run():
         if topic and topic["topic"] == "your watch":
             brief = store.STATE["next_brief"]["text"]
         payload = {"person_id": pid, "window": f"{slot['time']}–{slot['end']}", "brief": brief}
-        nudges[pid] = {**payload, "at": now}
+        hour, minute = map(int, slot["end"].split(":"))
+        window_end = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
+        nudges[pid] = {**payload, "at": now, "status": "pending", "window_end": window_end}
         broadcast("nudge", payload)
         return {"nudged": pid}
     return {"nudged": None}

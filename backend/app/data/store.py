@@ -106,3 +106,28 @@ def record_facecard(person_data: dict, result: str) -> None:
     person_data["last_facecard_result"] = result
     person_data["last_exposure_at"] = max(person_data["last_exposure_at"] or now, now)
     STATE["facecards"].append({"person_id": person_data["id"], "at": now, "result": result})
+
+
+def record_call(record: dict) -> bool:
+    """Ingest a completed call or visit from the calling integration, once per ID."""
+    from app.events import broadcast, queue_databricks
+
+    person_data = person(record["person_id"])
+    if not person_data or person_data["role"] == "patient":
+        return False
+    if any(call.get("id") == record["id"] for call in STATE["calls"]):
+        return False
+    at = record["at"]
+    visit = record["channel"] == "visit"
+    STATE["calls"].append(record.copy())
+    if not visit and at.astimezone(tz()).date() == datetime.now(tz()).date():
+        STATE["calls_today"].append(record.copy())
+        STATE["calls_today"].sort(key=lambda call: call["at"])
+    for field in ("last_call_at", "last_exposure_at"):
+        person_data[field] = max(person_data[field] or at, at)
+    payload = {"call_id": record["id"], "person_id": record["person_id"], "talked": not visit}
+    queue_databricks("visit" if visit else "call", {**payload, "channel": record["channel"], "at": at.isoformat()})
+    if not visit:
+        broadcast("call_ended", payload)
+    broadcast("score_updated")
+    return True
