@@ -37,7 +37,7 @@ def when(rel: dict | None, now: datetime) -> datetime | None:
 def reset(now: datetime | None = None) -> dict:
     """Reload seed.json into STATE. `now` is only passed by tests, to pin the clock."""
     now = now or datetime.now(tz())
-    seed = json.loads(SEED_PATH.read_text())
+    seed = json.loads(SEED_PATH.read_text(encoding="utf-8"))
     hist = seed["history"]
     calls = sorted(({**c, "at": when(c["at"], now)} for c in hist["calls"]), key=lambda c: c["at"])
     cards = sorted(({**f, "at": when(f["at"], now)} for f in hist["facecards"]), key=lambda f: f["at"])
@@ -61,6 +61,8 @@ def reset(now: datetime | None = None) -> dict:
     today = now.replace(hour=0, minute=0, second=0, microsecond=0)
     STATE.clear()
     STATE.update(seed, people=people, now=now, calls=calls, facecards=cards,
+                 schedule=[{"id": i, **item} for i, item in enumerate(seed["schedule"])],
+                 next_schedule_id=len(seed["schedule"]), dose_reports={}, alerts=[], recall_results=[],
                  # The notepad shows today's calls; visits aren't calls (gap 4 adds them in Tier 2).
                  calls_today=[c for c in calls if c["at"] >= today and c["channel"] != "visit"],
                  topics=[{"person_id": c["person_id"], "topic": c["topic"], "at": c["at"]}
@@ -91,3 +93,16 @@ def scores(now: datetime | None = None) -> list[dict]:
 def person(pid: str) -> dict | None:
     """One seed person by ID. None = no such person, so the caller answers 404."""
     return next((p for p in STATE.get("people", []) if p["id"] == pid), None)
+
+
+def schedule_items() -> list[dict]:
+    return sorted(STATE.get("schedule", []), key=lambda item: (item["time"], item["id"]))
+
+
+def record_facecard(person_data: dict, result: str) -> None:
+    now = datetime.now(tz())
+    person_data["half_life"] = update_half_life(person_data["half_life"], result)
+    person_data["last_facecard_at"] = now
+    person_data["last_facecard_result"] = result
+    person_data["last_exposure_at"] = max(person_data["last_exposure_at"] or now, now)
+    STATE["facecards"].append({"person_id": person_data["id"], "at": now, "result": result})

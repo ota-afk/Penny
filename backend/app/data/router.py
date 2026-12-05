@@ -1,18 +1,44 @@
-"""Demo reset and the nudge run (Coder B, Tier 1)."""
-from fastapi import APIRouter, HTTPException
+"""Demo reset and local nudge selection."""
+from datetime import datetime, timedelta
+
+from fastapi import APIRouter, Depends
 
 from app.data import store
+from app.events import broadcast
+from app.caretaker.auth import require_caretaker
 
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(require_caretaker)])
 
 
 @router.post("/api/demo/reset")
-def demo_reset():
-    """Restore exactly the demo state before each judge."""
+async def demo_reset():
     store.reset()
+    broadcast("score_updated")
     return {"ok": True}
 
 
 @router.post("/api/nudges/run")
-def nudges_run():
-    raise HTTPException(501, "Not built yet: nudge run + Databricks Job pickup, 1:00-2:30 (Coder B)")
+async def nudges_run():
+    now = datetime.now(store.tz())
+    slot = next((item for item in store.schedule_items()
+                 if item["type"] == "free" and item.get("end")
+                 and item["end"] > now.strftime("%H:%M")), None)
+    if not slot:
+        return {"nudged": None}
+    nudges = store.STATE.setdefault("nudges", {})
+    recent = now - timedelta(hours=24)
+    for row in store.scores(now):
+        pid = row["id"]
+        if row["role"] != "family" or row["priority"] <= 0.5:
+            continue
+        if pid in nudges and nudges[pid]["at"] >= recent:
+            continue
+        topic = next(iter(store.STATE["topics"]), None)
+        brief = f"Ask about {topic['topic']}" if topic else "Ask about a favorite memory"
+        if topic and topic["topic"] == "your watch":
+            brief = store.STATE["next_brief"]["text"]
+        payload = {"person_id": pid, "window": f"{slot['time']}–{slot['end']}", "brief": brief}
+        nudges[pid] = {**payload, "at": now}
+        broadcast("nudge", payload)
+        return {"nudged": pid}
+    return {"nudged": None}

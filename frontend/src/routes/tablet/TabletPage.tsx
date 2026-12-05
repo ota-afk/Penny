@@ -1,16 +1,192 @@
-// Grandpa's tablet (Coder B). Placeholder: proves the route and the API load. Follow the 10 design rules.
-import { tabletToday } from '../../lib/api'
+import { useEffect, useState } from 'react'
+import {
+  alertHelp, setToken, faceCardResult, faceCardsNext, markDone, notepad, personPage, recall, tabletToday, tree,
+  type FaceCard, type FaceResult, type NotepadEntry, type PersonPage, type TreePerson,
+} from '../../lib/api'
 import { useLoad } from '../../lib/useLoad'
+import { call, register } from '../../lib/penny-call.js'
+
+const button = 'min-h-20 rounded-2xl bg-white px-6 py-3 font-semibold shadow-sm ring-2 ring-stone-300 focus-visible:outline-4'
+const primary = button + ' bg-rose-200 ring-rose-400'
+const clock = (date: Date) => date.toTimeString().slice(0, 5)
+
+function Portrait({ name, url, hideName = false }: { name: string; url: string | null; hideName?: boolean }) {
+  return url
+    ? <img className="mx-auto size-32 rounded-2xl object-cover" src={url} alt={hideName ? '' : name} />
+    : <span aria-hidden="true" className="mx-auto grid size-24 place-items-center rounded-full bg-rose-100 text-4xl">{hideName ? '?' : name[0]}</span>
+}
 
 export default function TabletPage() {
   const { data, error } = useLoad(tabletToday)
+  const [started, setStarted] = useState(false)
+  const [tab, setTab] = useState<'Today' | 'Calls today' | 'My family'>('Today')
+  const [now, setNow] = useState(() => new Date())
+  const [entries, setEntries] = useState<NotepadEntry[]>([])
+  const [people, setPeople] = useState<TreePerson[]>([])
+  const [person, setPerson] = useState<PersonPage | null>(null)
+  const [cards, setCards] = useState<FaceCard[]>([])
+  const [stage, setStage] = useState<'ask' | 'free' | 'cued' | 'reveal'>('ask')
+  const [done, setDone] = useState<number[]>([])
+  const [feedback, setFeedback] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [recalled, setRecalled] = useState(false)
+  const [finishedPictures, setFinishedPictures] = useState(false)
+  const [recalling, setRecalling] = useState(false)
+  const card = cards[0]
+  const reminder = data?.items.find((item) => item.type === 'med' && item.time === clock(now) && !done.includes(item.id))
+  const [activeReminder, setActiveReminder] = useState<typeof reminder>()
+  const [spoken, setSpoken] = useState<number[]>([])
+
+  useEffect(() => {
+    if (!started) return
+    setToken('tablet')
+    const timer = window.setInterval(() => {
+      setNow(new Date())
+      void fetch('/api/health').catch(() => {})
+    }, 30_000)
+    return () => window.clearInterval(timer)
+  }, [started])
+
+  useEffect(() => {
+    if (!started || !reminder || spoken.includes(reminder.id) || activeReminder) return
+    const pending = window.setTimeout(() => {
+      setActiveReminder(reminder)
+      setSpoken((ids) => [...ids, reminder.id])
+      if (reminder.reminder_audio_url) {
+        void new Audio(reminder.reminder_audio_url).play().catch(() => {})
+      } else if ('speechSynthesis' in window) {
+        window.speechSynthesis.speak(new SpeechSynthesisUtterance(reminder.label))
+      }
+    }, 0)
+    return () => window.clearTimeout(pending)
+  }, [started, reminder, spoken, activeReminder])
+
+  async function act(action: () => Promise<void>) {
+    if (busy) return
+    setFeedback('')
+    setBusy(true)
+    try { await action() } catch { setFeedback('That didn’t go through. Try again.') }
+    finally { setBusy(false) }
+  }
+
+  function navigate(next: typeof tab) {
+    void act(async () => {
+      if (next === 'Calls today') setEntries((await notepad()).entries)
+      if (next === 'My family') setPeople((await tree()).people)
+      setPerson(null)
+      setCards([])
+      setRecalling(false)
+      setTab(next)
+    })
+  }
+
+  function openPerson(id: string) {
+    void act(async () => {
+      const profile = await personPage(id)
+      setPerson(profile)
+      if (profile.greeting_url) void new Audio(profile.greeting_url).play().catch(() => {})
+    })
+  }
+
+  function answer(result: FaceResult) {
+    if (!card) return
+    void act(async () => {
+      await faceCardResult(card.person_id, result)
+      setStage('reveal')
+    })
+  }
+
+  function answerRecall(id: string | null) {
+    void act(async () => {
+      await recall(id, id === null ? 'dont_remember' : entries.some((entry) => entry.person_id === id) ? 'free' : 'miss')
+      setRecalled(true)
+      setFeedback(entries[0] ? `${entries[0].name} called at ${entries[0].time}.` : 'There were no calls today.')
+    })
+  }
+
   return (
-    <main className="min-h-screen bg-[#f7f1e6] p-8 text-[28px] text-stone-900">
-      <h1 className="text-5xl font-bold">Grandpa's tablet</h1>
-      {error && <p className="text-red-800">{error}</p>}
-      <ul className="mt-6 space-y-2">
-        {data?.items.map((i) => <li key={i.id}>{i.time} · {i.label}</li>)}
-      </ul>
+    <main className="flex min-h-dvh flex-col bg-[#fbf3e8] px-5 pb-28 pt-5 text-[28px] text-stone-950">
+      <header className="flex flex-wrap items-center justify-between gap-4">
+        <p>{now.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })} · {now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</p>
+        <button className={primary} disabled={busy} onClick={() => void act(async () => {
+          await alertHelp()
+          setFeedback(import.meta.env.VITE_USE_MOCK === 'true' ? 'Demo help request.' : 'Help requested.')
+        })}>I need help</button>
+      </header>
+
+      <section className="mx-auto my-auto w-full max-w-5xl space-y-5 py-8 text-center">
+        {error && <p role="alert">Today’s schedule couldn’t load.</p>}
+        {feedback && <p role="status">{feedback}</p>}
+        {!started ? <button className={primary} onClick={() => { setStarted(true); if ('speechSynthesis' in window) window.speechSynthesis.speak(new SpeechSynthesisUtterance('Hello, Grandpa.')) }}>Start Penny</button>
+        : activeReminder ? <>
+          <h1 className="text-5xl font-bold">{activeReminder.label}</h1>
+          <button className={primary} disabled={busy} onClick={() => void act(async () => {
+            await markDone(activeReminder.id)
+            setDone((ids) => [...ids, activeReminder.id])
+            setActiveReminder(undefined)
+          })}>Done</button>
+        </> : card ? <>
+          <Portrait name={card.name} url={card.photo_url} hideName={stage === 'ask'} />
+          <h1 className="text-5xl font-bold">{stage === 'ask' ? 'Who is this?' : `${card.name}, ${card.relation ?? 'your friend'}`}</h1>
+          {stage === 'ask' ? <div className="flex flex-wrap justify-center gap-4">
+            <button className={button} onClick={() => setStage('free')}>I know</button>
+            <button className={button} onClick={() => setStage('cued')}>Give me a hint</button>
+            <button className={button} disabled={busy} onClick={() => answer('miss')}>Show me</button>
+          </div> : stage === 'reveal' ? <>
+            <p>{card.memory_line}</p>
+            <button className={primary} onClick={() => { setCards(cards.slice(1)); setStage('ask'); if (cards.length === 1) setFinishedPictures(true) }}>{cards.length > 1 ? 'Next picture' : 'Back to Today'}</button>
+          </> : <div className="flex justify-center gap-4">
+            <button className={primary} disabled={busy} onClick={() => answer(stage)}>I got it</button>
+            <button className={button} disabled={busy} onClick={() => answer('miss')}>Not quite</button>
+          </div>}
+        </> : person ? <>
+          <Portrait name={person.name} url={person.photo_url} />
+          <h1 className="text-5xl font-bold">{person.name === 'Grandpa' ? 'You' : person.name}</h1>
+          <p>{person.relation}</p>
+          {person.last_called_day && <p>Last called {person.last_called_day}</p>}
+          {person.id !== 'grandpa' && <button className={primary} disabled={busy} onClick={() => void act(async () => {
+            if (import.meta.env.VITE_USE_MOCK === 'true' || !await register('grandpa')) {
+              setFeedback('Live calling is unavailable.')
+              return
+            }
+            await call(person.id)
+            setFeedback('Calling ' + person.name + '…')
+          })}>Call {person.name}</button>}
+          {person.topics.length > 0 && <p>Things you talk about · {person.topics.join(', ')}</p>}
+          <button className={button} onClick={() => setPerson(null)}>{tab === 'My family' ? 'Back to family' : 'Back to calls'}</button>
+        </> : recalling ? <>
+          <h1 className="text-5xl font-bold">Who called you today?</h1>
+          {!recalled && <div className="flex flex-wrap justify-center gap-4">
+            {people.filter((p) => p.parent_id && p.id !== 'lena')
+              .sort((a, b) => Number(entries.some((e) => e.person_id === b.id)) - Number(entries.some((e) => e.person_id === a.id)))
+              .slice(0, 3).map((p) => <button className={button} key={p.id} onClick={() => answerRecall(p.id)}>{p.name}</button>)}
+            <button className={button} onClick={() => answerRecall(null)}>I don’t remember</button>
+          </div>}
+        </> : tab === 'My family' ? <>
+          <h1 className="text-5xl font-bold">My family</h1>
+          <div className="flex flex-wrap justify-center gap-4">{people.map((p) => <button className={button} key={p.id} onClick={() => openPerson(p.id)}>
+            <Portrait name={p.name} url={p.photo_url} />
+            {p.parent_id === null && p.id === 'grandpa' ? 'You' : p.name}
+          </button>)}</div>
+        </> : tab === 'Calls today' ? <>
+          <h1 className="text-5xl font-bold">Calls today</h1>
+          {entries.length === 0 ? <p>No calls yet today.</p> : entries.slice(0, 4).map((entry) => <button className={button + ' block w-full'} key={entry.person_id + entry.time} onClick={() => openPerson(entry.person_id)}>
+            {entry.name} called at {entry.time}{entry.topic && <span className="block">You talked about {entry.topic}.</span>}
+          </button>)}
+        </> : <>
+          <h1 className="text-5xl font-bold">Today</h1>
+          <ul className="grid gap-3 text-left sm:grid-cols-2">{data?.items.map((i) => <li className="rounded-2xl bg-white p-4" key={i.id}><time>{i.time}</time> · {i.label}</li>)}</ul>
+          <button className={button} disabled={busy || finishedPictures} onClick={() => void act(async () => { setStage('ask'); setCards((await faceCardsNext()).cards) })}>{finishedPictures ? 'Family pictures finished' : 'Family pictures'}</button>
+          {clock(now) >= '19:00' && <button className={button} disabled={busy} onClick={() => void act(async () => {
+            const [calls, family] = await Promise.all([notepad(), tree()])
+            setEntries(calls.entries); setPeople(family.people); setRecalling(true)
+          })}>Who called today?</button>}
+        </>}
+      </section>
+
+      <nav aria-label="Tablet sections" className="fixed inset-x-0 bottom-0 grid grid-cols-3 gap-2 border-t border-stone-300 bg-[#fbf3e8] p-3">
+        {(['Today', 'Calls today', 'My family'] as const).map((name) => <button className={tab === name ? primary : button} key={name} disabled={!started || busy} aria-pressed={tab === name} onClick={() => navigate(name)}>{name}</button>)}
+      </nav>
     </main>
   )
 }

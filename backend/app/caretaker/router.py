@@ -1,66 +1,99 @@
-"""Caretaker dashboard endpoints (Coder B; meds in full are Coder A's Tier 2 item 6).
+"""Caretaker-only dashboard, schedule, contacts, and medication views."""
+from datetime import datetime
+from typing import Literal
 
-TODO Saturday: every route here checks the caretaker role on the backend; hiding the screen isn't enough.
-"""
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from pydantic import BaseModel, Field
 
+from app.caretaker.auth import SESSION_COOKIE, SignIn, require_caretaker, sign_in
 from app.data import store
 
 router = APIRouter()
+private = APIRouter(dependencies=[Depends(require_caretaker)])
 
 
-def _todo(what: str):
-    raise HTTPException(501, f"Not built yet: {what} (see docs/caretaker.md)")
+@router.post("/api/caretaker/session")
+def login(body: SignIn, request: Request, response: Response):
+    response.set_cookie(SESSION_COOKIE, sign_in(body), httponly=True,
+                        secure=request.url.scheme == "https", samesite="strict")
+    return {"ok": True}
 
 
-@router.get("/api/caretaker/today")
+@private.get("/api/caretaker/today")
 def caretaker_today():
-    """Scores show half-life, strength and priority exactly as penny_score.py computes them."""
-    return {"scores": store.scores(), "calls": store.STATE.get("calls_today", []),
-            "screened_calls": store.STATE.get("screened_calls", []), "alerts": [], "facecards": [], "mood": None}
+    now = datetime.now(store.tz())
+    return {"scores": store.scores(now), "calls": [
+        {"person_id": c["person_id"], "name": store.person(c["person_id"])["name"], "at": c["at"]}
+        for c in store.STATE["calls_today"] if c["at"] <= now
+    ], "screened_calls": store.STATE["screened_calls"], "alerts": store.STATE["alerts"],
+        "facecards": [c for c in store.STATE["facecards"] if c["at"].date() == now.date()],
+        "doses": [d for d in store.STATE["dose_reports"].values() if d["date"] == now.date().isoformat()],
+        "mood": store.STATE.get("mood")}
 
 
-@router.get("/api/schedule")
+@private.get("/api/schedule")
 def schedule():
-    return {"items": [{"id": i, **item} for i, item in enumerate(store.STATE.get("schedule", []))]}
+    return {"items": store.schedule_items()}
 
 
-@router.post("/api/schedule")
-def schedule_add():
-    _todo("add a schedule item (PROPOSED path)")
+class ScheduleIn(BaseModel):
+    time: str = Field(pattern=r"^(?:[01]\d|2[0-3]):[0-5]\d$")
+    label: str = Field(min_length=1, max_length=120)
+    type: Literal["meal", "med", "walk", "appointment", "rest", "quiet", "facecards"]
+    reminder_audio_url: str | None = None
+    med_id: str | None = None
 
 
-@router.delete("/api/schedule/{item_id}")
-def schedule_remove(item_id: int):
-    _todo(f"remove schedule item {item_id} (PROPOSED path)")
+@private.post("/api/schedule")
+async def schedule_add(body: ScheduleIn):
+    if body.type == "med" and not any(m["id"] == body.med_id for m in store.STATE["meds"]):
+        raise HTTPException(422, "Choose an existing medication for the reminder.")
+    item_id = store.STATE["next_schedule_id"]
+    store.STATE["next_schedule_id"] += 1
+    store.STATE["schedule"].append({"id": item_id, **body.model_dump()})
+    return {"items": store.schedule_items()}
 
 
-@router.get("/api/contacts")
+@private.delete("/api/schedule/{item_id}")
+async def schedule_remove(item_id: int):
+    before = store.STATE["schedule"]
+    after = [item for item in before if item["id"] != item_id]
+    if len(after) == len(before):
+        raise HTTPException(404, "Schedule item not found.")
+    store.STATE["schedule"] = after
+    return {"items": store.schedule_items()}
+
+
+@private.get("/api/contacts")
 def contacts():
-    return {"people": [{"id": p["id"], "name": p["name"], "relation": p["relation"], "role": p["role"]}
-                       for p in store.STATE.get("people", []) if p["role"] != "patient"]}
+    return {"people": [{k: p[k] for k in ("id", "name", "relation", "role")} | {"approved": True}
+                       for p in store.STATE["people"] if p["role"] != "patient"]}
 
 
-@router.get("/api/meds")
+class PinUpdate(BaseModel):
+    pin: str = Field(pattern=r"^\d{4}$")
+
+
+@private.patch("/api/contacts/{person_id}")
+async def set_pin(person_id: str, body: PinUpdate):
+    p = store.person(person_id)
+    if not p or p["role"] == "patient":
+        raise HTTPException(404, "Contact not found.")
+    p["pin"] = body.pin
+    return {"ok": True}
+
+
+@private.get("/api/meds")
 def meds():
-    return store.STATE.get("meds", [])
+    return store.STATE["meds"]
 
 
-@router.get("/api/meds/search")
-def meds_search(q: str):
-    _todo(f"RxNorm search for {q!r}, Tier 2 item 6")
+@private.get("/api/meds/search")
+@private.post("/api/meds")
+@private.patch("/api/meds/{med_id}")
+@private.post("/api/meds/{med_id}/stop")
+def meds_tier_two():
+    raise HTTPException(501, "Full medication management is a Tier 2 task.")
 
 
-@router.post("/api/meds")
-def meds_add():
-    _todo("add med, Tier 2 item 6")
-
-
-@router.patch("/api/meds/{med_id}")
-def meds_edit(med_id: str):
-    _todo(f"edit med {med_id}, Tier 2 item 6")
-
-
-@router.post("/api/meds/{med_id}/stop")
-def meds_stop(med_id: str):
-    _todo(f"stop med {med_id}, Tier 2 item 6")
+router.include_router(private)

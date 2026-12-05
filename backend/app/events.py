@@ -1,43 +1,146 @@
-"""Live updates over Server-Sent Events (Coder B, Tier 1).
-
-One stream, GET /api/events, reaches every screen. Event names and payloads: docs/contracts.md §3.
-Payloads never carry strength, half-life or priority, because family screens listen too.
-"""
+"""Live updates over Server-Sent Events. Numeric scores stay out of the stream."""
 import asyncio
 import json
 import logging
+from contextlib import asynccontextmanager, suppress
+from datetime import datetime, timedelta
 
 from fastapi import APIRouter, Request
 from sse_starlette.sse import EventSourceResponse
 
+from app.caretaker.auth import SESSION_COOKIE, sessions
+from app.data import databricks, store
+
 log = logging.getLogger(__name__)
-router = APIRouter()
-
 EVENTS = {"nudge", "reminder", "call_ended", "recap_done", "score_updated", "alert"}
+listeners: dict[asyncio.Queue, tuple[str, bool]] = {}
+mirror_queue: asyncio.Queue | None = None
+loop: asyncio.AbstractEventLoop | None = None
 
-# One queue per open screen; broadcast() puts each event in every queue.
-listeners: list[asyncio.Queue] = []
+
+def publish(event: str, data: dict) -> None:
+    encoded = {"event": event, "data": json.dumps(data)}
+    for queue, (token, caretaker) in listeners.items():
+        if event == "alert" and not caretaker:
+            continue
+        if event == "reminder" and token != "tablet":
+            continue
+        if event == "nudge" and not caretaker and token != data.get("person_id"):
+            continue
+        if not queue.full():
+            queue.put_nowait(encoded)
+    queue_databricks(event, data)
+
+
+def queue_databricks(event: str, data: dict) -> None:
+    if mirror_queue is not None:
+        if mirror_queue.full():
+            log.warning("Databricks event backlog is full.")
+        else:
+            mirror_queue.put_nowait((event, data))
 
 
 def broadcast(event: str, data: dict | None = None) -> None:
-    """Send one live update to every open screen. Unknown names fail loudly (catches typos)."""
     if event not in EVENTS:
-        raise ValueError(f"unknown event {event!r}; the contract lists {sorted(EVENTS)}")
-    for q in list(listeners):
-        q.put_nowait({"event": event, "data": json.dumps(data or {})})
+        raise ValueError(f"unknown event {event!r}")
+    if loop is None:
+        return
+    try:
+        current = asyncio.get_running_loop()
+    except RuntimeError:
+        current = None
+    if current is loop:
+        publish(event, data or {})
+    else:
+        loop.call_soon_threadsafe(publish, event, data or {})
+
+
+async def mirror() -> None:
+    while True:
+        event, data = await mirror_queue.get()
+        try:
+            await asyncio.to_thread(databricks.append_event, event, data)
+        except Exception:
+            log.warning("Databricks event could not be written.")
+
+
+async def poll_nudges() -> None:
+    while True:
+        try:
+            rows = await asyncio.to_thread(databricks.take_pending)
+            for row in rows:
+                if not store.person(row["person_id"]):
+                    continue
+                store.STATE.setdefault("nudges", {})[row["person_id"]] = {
+                    **row, "at": datetime.now(store.tz())
+                }
+                broadcast("nudge", row)
+        except Exception:
+            log.warning("Databricks pending nudges could not be checked.")
+        await asyncio.sleep(30)
+
+
+def check_schedule(now: datetime) -> None:
+    if "schedule" not in store.STATE:
+        return
+    day = now.date().isoformat()
+    announced = store.STATE.setdefault("announced", set())
+    reports = store.STATE["dose_reports"]
+    for item in store.schedule_items():
+        hour, minute = map(int, item["time"].split(":"))
+        due = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
+        key = (day, item["id"])
+        if due <= now < due + timedelta(minutes=2) and key not in announced:
+            announced.add(key)
+            broadcast("reminder", {"schedule_item_id": item["id"], "label": item["label"], "type": item["type"],
+                                   "reminder_audio_url": item.get("reminder_audio_url"), "text": item["label"]})
+        if item["type"] == "med" and due >= store.STATE["now"] and now >= due + timedelta(minutes=30) and key not in reports:
+            reports[key] = {"date": day, "schedule_item_id": item["id"], "label": item["label"], "status": "missed"}
+            alert = {"type": "missed_dose", "message": f"{item['label']} was not marked done."}
+            store.STATE["alerts"].append(alert)
+            broadcast("alert", alert)
+
+
+async def reminders() -> None:
+    while True:
+        check_schedule(datetime.now(store.tz()))
+        await asyncio.sleep(15)
+
+
+@asynccontextmanager
+async def lifespan(_app):
+    global loop, mirror_queue
+    loop = asyncio.get_running_loop()
+    tasks = [asyncio.create_task(reminders())]
+    if databricks.enabled():
+        mirror_queue = asyncio.Queue(maxsize=128)
+        tasks.extend([asyncio.create_task(mirror()), asyncio.create_task(poll_nudges())])
+    try:
+        yield
+    finally:
+        for task in tasks:
+            task.cancel()
+        for task in tasks:
+            with suppress(asyncio.CancelledError):
+                await task
+        mirror_queue = None
+        loop = None
+
+
+router = APIRouter(lifespan=lifespan)
 
 
 @router.get("/api/events")
-async def events(request: Request):
-    q: asyncio.Queue = asyncio.Queue()
-    listeners.append(q)
+async def events(request: Request, token: str = ""):
+    queue = asyncio.Queue(maxsize=32)
+    caretaker = bool(sessions.get(request.cookies.get(SESSION_COOKIE, "")))
+    listeners[queue] = (token, caretaker)
 
     async def stream():
         try:
             while not await request.is_disconnected():
-                yield await q.get()
+                yield await queue.get()
         finally:
-            listeners.remove(q)  # the screen closed; stop sending to it
+            listeners.pop(queue, None)
 
-    # ping=15: a comment line every 15 s so Render and other proxies don't close an idle stream.
     return EventSourceResponse(stream(), ping=15, headers={"X-Accel-Buffering": "no"})
