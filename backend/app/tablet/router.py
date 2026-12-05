@@ -32,6 +32,10 @@ def today():
     return {"items": items, "current_item_id": current, "done_item_ids": done}
 
 
+def _clock(at: datetime) -> str:
+    return at.strftime("%I:%M %p").lstrip("0").lower()  # "4:00 pm", the way the tablet says times
+
+
 @router.get("/api/tablet/notepad")
 def notepad():
     now = datetime.now(store.tz())
@@ -41,8 +45,22 @@ def notepad():
             continue
         p = store.person(call["person_id"])
         entries.append({"person_id": p["id"], "name": p["name"], "photo_url": p.get("photo_url"),
-                        "time": call["at"].strftime("%I:%M %p").lstrip("0").lower(), "topic": call.get("topic")})
+                        "time": _clock(call["at"]), "topic": call.get("topic")})
     return {"entries": entries[:4]}
+
+
+@router.get("/api/tablet/visits")
+def visits():
+    """Tier 2 item 4: today's visits, newest first, for "Who visited today?" (calls_today leaves visits out)."""
+    now = datetime.now(store.tz())
+    entries = []
+    for call in reversed(store.STATE["calls"]):
+        if call["channel"] != "visit" or call["at"].astimezone(store.tz()).date() != now.date() or call["at"] > now:
+            continue
+        p = store.person(call["person_id"])
+        entries.append({"person_id": p["id"], "name": p["name"], "photo_url": p.get("photo_url"),
+                        "relation": p.get("relation"), "time": _clock(call["at"])})
+    return {"entries": entries}
 
 
 def public_person(p):
@@ -124,6 +142,7 @@ async def facecards_voice(audio: UploadFile = File(...), person_id: str = Form(.
 class RecallIn(BaseModel):
     person_id: str | None = None
     result: Literal["free", "miss", "dont_remember"]
+    kind: Literal["call", "visit"] = "call"  # Tier 2 item 4; "call" by default, so older callers keep working
 
 
 @router.post("/api/tablet/recall", dependencies=[Depends(tablet_only)])
@@ -132,7 +151,8 @@ async def recall(body: RecallIn):
     if body.result != "dont_remember" and (not p or p["role"] == "patient"):
         raise HTTPException(422, "Choose a person.")
     day = datetime.now(store.tz()).date()
-    if not any(row["date"] == day for row in store.STATE["recall_results"]):
+    # One answer per kind per day; neither kind touches the score.
+    if not any(row["date"] == day and row["kind"] == body.kind for row in store.STATE["recall_results"]):
         store.STATE["recall_results"].append({"date": day, **body.model_dump()})
         queue_databricks("recall", {"date": day.isoformat(), **body.model_dump()})
     return {"ok": True}

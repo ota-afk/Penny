@@ -18,6 +18,7 @@ export interface ScheduleItem {
   id: number; time: string; end?: string; label: string; type: string
   med_id?: string; reminder_audio_url?: string | null
 }
+export interface VisitEntry { person_id: string; name: string; photo_url: string | null; relation: string | null; time: string }
 export interface NotepadEntry { person_id: string; name: string; photo_url: string | null; time: string; topic: string | null }
 export interface TreePerson { id: string; name: string; relation: string | null; photo_url: string | null; parent_id: string | null }
 export interface PersonPage {
@@ -97,7 +98,9 @@ export const tabletToday = () => call<{ items: ScheduleItem[]; current_item_id: 
   () => ({ items: mock.schedule(), current_item_id: null, done_item_ids: [] }))
 export const markDone = (scheduleItemId: number) => call('POST', '/api/tablet/done', { schedule_item_id: scheduleItemId }, () => ok)
 export const notepad = () => call<{ entries: NotepadEntry[] }>('GET', '/api/tablet/notepad', null, () => ({ entries: mock.notepad() }))
-export const recall = (personId: string | null, result: RecallResult) => call('POST', '/api/tablet/recall', { person_id: personId, result }, () => ok)
+export const visits = () => call<{ entries: VisitEntry[] }>('GET', '/api/tablet/visits', null, () => ({ entries: mock.visits() }))
+// kind (Tier 2 item 4): which evening question Grandpa answered; the backend defaults to 'call'.
+export const recall = (personId: string | null, result: RecallResult, kind: 'call' | 'visit' = 'call') => call('POST', '/api/tablet/recall', { person_id: personId, result, kind }, () => ok)
 export const tree = () => call<{ people: TreePerson[] }>('GET', '/api/tablet/tree', null, () => ({ people: mock.tree() }))
 export const personPage = (id: string) => call<PersonPage>('GET', `/api/tablet/person/${id}`, null, () => mock.person(id))
 export const faceCardsNext = () => call<{ cards: FaceCard[] }>('GET', '/api/facecards/next', null, () => ({ cards: mock.faceCards() }))

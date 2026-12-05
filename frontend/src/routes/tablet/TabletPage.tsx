@@ -1,8 +1,8 @@
 import './tablet-home.css'
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import {
-  alertHelp, faceCardResult, faceCardsNext, faceCardVoice, markDone, notepad, personPage, recall, setToken, tabletToday, tree,
-  type FaceCard, type FaceResult, type NotepadEntry, type PersonPage, type RecallResult, type TreePerson,
+  alertHelp, faceCardResult, faceCardsNext, faceCardVoice, markDone, notepad, personPage, recall, setToken, tabletToday, tree, visits,
+  type FaceCard, type FaceResult, type NotepadEntry, type PersonPage, type RecallResult, type TreePerson, type VisitEntry,
 } from '../../lib/api'
 import { call, register } from '../../lib/penny-call.js'
 import IncomingCall from './IncomingCall'
@@ -70,6 +70,12 @@ export default function TabletPage() {
   const [voiceBusy, setVoiceBusy] = useState(false)
   const [lastRecall, setLastRecall] = useState<{ date: string; title: string; text: string } | null>(null)
   const recallReply = lastRecall?.date === now.toDateString() ? lastRecall : null
+  // Tier 2 item 4: after "Who called you today?", the same screen asks "Who visited today?" if anyone visited.
+  const [visitors, setVisitors] = useState<VisitEntry[]>([])
+  const [recallKind, setRecallKind] = useState<'call' | 'visit'>('call')
+  const [lastVisit, setLastVisit] = useState<{ date: string; title: string; text: string } | null>(null)
+  const visitReply = lastVisit?.date === now.toDateString() ? lastVisit : null
+  const shownReply = recallKind === 'visit' ? visitReply : recallReply
   // Mock mode gets a fixed cold day so the demo shows the tip without network.
   const [weather, setWeather] = useState<Weather | null>(() => import.meta.env.VITE_USE_MOCK === 'true' ? { high: 34, low: 22 } : null)
   const [finishedPictures, setFinishedPictures] = useState(false)
@@ -141,9 +147,11 @@ export default function TabletPage() {
   async function openRecall() {
     const openedAt = new Date()
     if (lastRecall?.date === openedAt.toDateString()) return
-    const [calls, family] = await Promise.all([notepad(), tree()])
+    const [calls, family, seen] = await Promise.all([notepad(), tree(), visits()])
     setEntries(calls.entries)
     setPeople(family.people)
+    setVisitors(seen.entries)
+    setRecallKind('call')
     setCards([])
     setPerson(null)
     setNow(openedAt)
@@ -170,7 +178,7 @@ export default function TabletPage() {
         setPerson((current) => current?.id === updated.id ? updated : current)
       } else if (recalling || tab === 'Calls today') {
         setEntries((await notepad()).entries)
-        if (recalling) setPeople((await tree()).people)
+        if (recalling) { setPeople((await tree()).people); setVisitors((await visits()).entries) }
       } else if (tab === 'My family') {
         setPeople((await tree()).people)
       } else {
@@ -248,6 +256,23 @@ export default function TabletPage() {
     }
   }, [activeReminder])
 
+  // Each recall line is spoken as well as shown (design rule 9); cleanup stops speech when the screen changes.
+  const recallLine = !recalling || activeReminder ? ''
+    : shownReply ? `${shownReply.title} ${shownReply.text}` : recallKind === 'visit' ? 'Who visited today?' : 'Who called you today?'
+  useEffect(() => {
+    if (!recallLine || !('speechSynthesis' in window)) return
+    const utterance = new SpeechSynthesisUtterance(recallLine)
+    const stop = () => speaking(false)
+    utterance.onstart = () => speaking(true)
+    utterance.onend = utterance.onerror = stop
+    window.speechSynthesis.speak(utterance)
+    return () => {
+      utterance.onstart = utterance.onend = utterance.onerror = null
+      window.speechSynthesis.cancel()
+      stop()
+    }
+  }, [recallLine])
+
   async function act(action: () => Promise<void>) {
     if (busy) return
     setFeedback('')
@@ -302,6 +327,22 @@ export default function TabletPage() {
     })
   }
 
+  function answerVisit(id: string | null) {
+    void act(async () => {
+      const visitor = visitors.find((entry) => entry.person_id === id)
+      await recall(id, id === null ? 'dont_remember' : visitor ? 'free' : 'miss', 'visit')
+      // Kind either way (design rule 7): after a miss, say who really came.
+      const shown = visitor ?? visitors[0]
+      setLastVisit({ date: new Date().toDateString(), ...(visitor
+        ? { title: 'Yes!', text: `${visitor.name} was with you at ${visitor.time}.` }
+        : { title: 'That’s okay.', text: `${shown.name} visited you today${shown.relation ? `, ${shown.relation}` : ''}.` }) })
+    })
+  }
+  // Today's visitors (at most 2) plus people who didn't visit, 3 photos in all; Grandpa himself is never a choice.
+  const visited = (id: string) => visitors.some((entry) => entry.person_id === id)
+  const visitChoices = [...people.filter((p) => p.id !== 'grandpa' && visited(p.id)).slice(0, 2),
+    ...people.filter((p) => p.id !== 'grandpa' && !visited(p.id))].slice(0, 3)
+
   if (intro) return (
     <main className="grid h-dvh place-items-center overflow-hidden bg-penny-beige font-tablet text-penny-ink">
       <div className="penny-intro flex flex-col items-center gap-3 text-center">
@@ -328,7 +369,7 @@ export default function TabletPage() {
       <section className="relative min-h-0 flex-1 overflow-hidden px-4 py-4 sm:px-10">
         {error && <p role="alert" className="rounded-2xl bg-penny-blush p-3 text-penny-rose">Today’s schedule couldn’t load.</p>}
         {feedback && <p role="status" className="rounded-2xl bg-penny-blush p-3">{feedback}</p>}
-        <div key={activeReminder ? activeReminder.schedule_item_id : card ? card.person_id : person ? person.id : recalling ? 'recall' : tab} className="penny-enter h-full">
+        <div key={activeReminder ? activeReminder.schedule_item_id : card ? card.person_id : person ? person.id : recalling ? 'recall-' + recallKind : tab} className="penny-enter h-full">
         {activeReminder ? <div className="flex h-full flex-col items-center justify-center gap-5 text-center">
           <PennyBird mood="talk" className="w-36 sm:w-48" />
           <h1 className="max-w-4xl text-4xl font-bold sm:text-6xl">{activeReminder.text}</h1>
@@ -385,12 +426,17 @@ export default function TabletPage() {
           <button className={button} onClick={() => setPerson(null)}>{tab === 'My family' ? 'Back to family' : 'Back to calls'}</button>
           </div>
         </div> : recalling ? <div className="flex h-full flex-col items-center justify-center gap-8 text-center">
-          <h1 className="text-5xl font-bold">Who called you today?</h1>
-          {recallReply ? <>
-            <p className="text-5xl font-bold text-penny-olive">{recallReply.title}</p>
-            <p>{recallReply.text}</p>
-            <button className={primary} onClick={() => navigate('Today')}>Back to Today</button>
-          </> : <div className="flex flex-wrap justify-center gap-4">
+          <h1 className="text-5xl font-bold">{recallKind === 'visit' ? 'Who visited today?' : 'Who called you today?'}</h1>
+          {shownReply ? <>
+            <p className="text-5xl font-bold text-penny-olive">{shownReply.title}</p>
+            <p>{shownReply.text}</p>
+            {recallKind === 'call' && visitors.length > 0
+              ? <button className={primary} onClick={() => setRecallKind('visit')}>Next</button>
+              : <button className={primary} onClick={() => navigate('Today')}>Back to Today</button>}
+          </> : recallKind === 'visit' ? <div className="flex flex-wrap justify-center gap-4">
+            {visitChoices.map((p) => <button className={button + ' flex flex-col items-center gap-3'} key={p.id} onClick={() => answerVisit(p.id)}><Avatar person={p} />{p.name}</button>)}
+            <button className={button} onClick={() => answerVisit(null)}>I don’t remember</button>
+          </div> : <div className="flex flex-wrap justify-center gap-4">
             {people.filter((p) => p.parent_id && p.id !== 'lena')
               .sort((a, b) => Number(entries.some((e) => e.person_id === b.id)) - Number(entries.some((e) => e.person_id === a.id)))
               .slice(0, 3).map((p) => <button className={button + ' flex flex-col items-center gap-3'} key={p.id} onClick={() => answerRecall(p.id)}><Avatar person={p} />{p.name}</button>)}

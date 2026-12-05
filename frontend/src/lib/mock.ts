@@ -1,7 +1,7 @@
 // Mock answers built from backend/app/data/seed.json, so the mock and the backend tell the same story.
 // Numbers come from seed.demo_state (the plan's table); nothing here is invented.
 import seed from '../../../backend/app/data/seed.json'
-import type { CircleRow, Contact, FaceCard, History, Me, Med, NotepadEntry, Nudge, PersonPage, ScheduleItem, ScoreRow, TreePerson } from './api'
+import type { CircleRow, Contact, FaceCard, History, Me, Med, NotepadEntry, Nudge, PersonPage, ScheduleItem, ScoreRow, TreePerson, VisitEntry } from './api'
 
 type When = { days_ago?: number; today_at?: string } | null
 type SeedPerson = (typeof seed.people)[number] & { memory_line?: string; pin?: string; greeting_url?: string | null; color?: string }
@@ -43,6 +43,16 @@ export const notepad = (): NotepadEntry[] =>
   seed.history.calls
     .filter((c) => (c.at as When)?.today_at && c.channel !== 'visit')
     .map((c) => ({ person_id: c.person_id, name: find(c.person_id).name, photo_url: null, time: '10:15 am', topic: c.topic ?? null }))
+
+// Today's visits, newest first: Lena's 8:00 visit in the seed.
+export const visits = (): VisitEntry[] =>
+  seed.history.calls
+    .filter((c) => (c.at as When)?.today_at && c.channel === 'visit')
+    .map((c) => {
+      const [hour, minute] = (c.at as When)!.today_at!.split(':').map(Number)
+      return { person_id: c.person_id, name: find(c.person_id).name, photo_url: null, relation: find(c.person_id).relation,
+        time: `${hour % 12 || 12}:${String(minute).padStart(2, '0')} ${hour < 12 ? 'am' : 'pm'}` }
+    }).reverse()
 
 export const tree = (): TreePerson[] =>
   people.map((p) => ({ id: p.id, name: p.name, relation: p.relation, photo_url: null, parent_id: p.parent_id }))

@@ -27,6 +27,8 @@ Auth (P): each person has a personal link token (`/family/<token>`, `/caretaker`
 | POST | `/api/tablet/done` (P) | tablet med Done | tablet | `{schedule_item_id}` | `{ok}` |
 | GET | `/api/tablet/notepad` | tablet | tablet | — | `{entries: [{person_id, name, photo_url, time, topic}]}` (P), ≤ 4, newest first |
 | POST | `/api/tablet/recall` | tablet | tablet | `{person_id \| null, result: "free"\|"miss"\|"dont_remember"}` | `{ok}` |
+| GET | `/api/tablet/visits` (P, Tier 2) | tablet | tablet | — | `{entries: [{person_id, name, photo_url, relation, time}]}`, today's visits (`calls.channel = visit`), newest first |
+| POST | `/api/tablet/recall`, added field (P, Tier 2) | tablet | tablet | optional `kind: "call"\|"visit"` (default `"call"`) | `{ok}`; one answer per kind per day, logged with its kind, never scored |
 | GET | `/api/tablet/tree` | tablet | tablet | — | `{people: [{id, name, relation, photo_url, parent_id}]}` |
 | GET | `/api/tablet/person/{id}` | tablet | tablet | — | `{id, name, relation, photo_url, greeting_url, topics (≤ 5), last_called_day}` (P) |
 | GET | `/api/facecards/next` | tablet | tablet | — | `{cards: [{person_id, name, relation, photo_url, memory_line}]}`, ≤ 3, ends on strongest |
