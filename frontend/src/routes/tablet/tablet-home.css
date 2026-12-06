@@ -17,7 +17,7 @@
 .day-sheet li span,.day-sheet li time { font-size:clamp(1rem,2vw,1.75rem) }
 .home-keepsakes { display:grid; grid-template-rows:1fr 1fr; gap:.8rem; min-height:0 }
 .home-note { text-align:left; padding:1rem 1.25rem; align-content:center; box-shadow:0 3px 0 #d6c9ae; transform:rotate(-.6deg) }
-.home-shortcuts { display:grid; grid-template-columns:1fr 1fr; gap:.6rem }
+.home-shortcuts { display:grid; grid-template-columns:repeat(3,1fr); gap:.6rem }
 .home-shortcuts button,.family-garden button { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:.3rem; font-size:clamp(1.1rem,2vw,1.8rem) }
 .family-garden { height:100%; overflow:auto; text-align:center; display:flex; flex-direction:column; align-items:center; gap:.5rem }
 /* The picture already has Penny in it; 100% 100% keeps the % offsets below lined up with its canopy. */

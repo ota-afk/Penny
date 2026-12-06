@@ -499,6 +499,7 @@ export default function TabletPage() {
             <div className="home-shortcuts">
               <button onClick={() => navigate('My family')}><PennyBird mood="idle" className="w-16 sm:w-24" /><strong>Call family</strong></button>
               <button disabled={busy || finishedPictures} onClick={() => void act(openPictures)}><Avatar person={{ id: 'theo', name: 'Theo' }} size={64} hideName /><strong>{finishedPictures ? 'Pictures done' : 'Guess who?'}</strong></button>
+              <button onClick={() => window.speechSynthesis.speak(new SpeechSynthesisUtterance("It's lunch time!"))}><strong>Lunch time</strong></button>
             </div>
           </aside>
         </div>}
