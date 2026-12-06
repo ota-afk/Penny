@@ -454,14 +454,15 @@ export default function TabletPage() {
           </div>}
         </div> : tab === 'My family' ? <div className="family-garden">
           <h1 className="font-hand text-4xl font-bold">My family tree</h1>
+          <div className="family-tree">
           <div className="tree-canopy">
-            <PennyBird mood="sleepy" className="tree-bird w-16 sm:w-24" />
             {people.filter(p => p.parent_id === 'grandpa').map(parent => <div className="tree-branch" key={parent.id}>
               <div className="tree-leaves">{people.filter(p => p.parent_id === parent.id).map(p => <button key={p.id} onClick={() => openPerson(p.id)}><Avatar person={p} size={64} /><span>{p.name}</span></button>)}</div>
               <button onClick={() => openPerson(parent.id)}><Avatar person={parent} size={72} /><span>{parent.name}</span></button>
             </div>)}
           </div>
           <div className="tree-roots">{people.filter(p => !p.parent_id).map(p => <button key={p.id} onClick={() => openPerson(p.id)}><Avatar person={p} size={64} /><span>{p.id === 'grandpa' ? 'You' : p.name + ' · ' + p.relation}</span></button>)}</div>
+          </div>
         </div> : tab === 'Calls today' ? <div className="notepad flex h-full overflow-hidden rounded-2xl border border-stone-200 shadow-[0_2px_12px_rgba(0,0,0,0.08)]">
           <div className="notepad-margin ml-6 w-6 shrink-0 sm:ml-16 sm:w-16" aria-hidden="true" />
           <div className="flex-1 pr-4 pt-6 sm:pr-10">
